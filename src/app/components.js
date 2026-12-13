@@ -258,7 +258,8 @@ def({
     pins: () => ["b0", "b1", "b2", "b3"].map((id, i) => ({ ...inL(id, 1 + 2 * i, String(i)), lead: null })),
     eval: () => ({}),
     draw(c, st, inp) {
-        const bits = ["b0", "b1", "b2", "b3"].map((k) => (inp ? inp[k] : X));
+        // an unconnected bit counts as 0 (like a partly wired display); a conflict blanks it
+        const bits = ["b0", "b1", "b2", "b3"].map((k) => (inp && inp[k] === "E" ? X : inp && inp[k] === 1 ? 1 : 0));
         const n = bitsToNum(bits);
         const segs = n === null ? 0 : hexDigitSegs(n);
         const on = [0, 1, 2, 3, 4, 5, 6].map((i) => (segs >> i) & 1);

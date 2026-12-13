@@ -132,7 +132,9 @@ export class Simulator {
     // Propagate until nothing changes. A feedback loop left undecided (for
     // example a fresh NOR latch) starts from 0, like a real circuit settling
     // into one state. Returns false if the circuit oscillates.
-    settle(maxRounds = 200) {
+    settle(maxRounds) {
+        // a chain of N parts needs up to N rounds to settle
+        if (!maxRounds) maxRounds = Math.max(200, 2 * this.circuit.components.length + 20);
         let stable = this.propagate(maxRounds);
         for (let guard = 0; stable && guard < (this.loopOuts || []).length; guard++) {
             const k = this.loopOuts.find((o) => this.outVals.get(o) === X && this.drivenInputs(o));
@@ -221,7 +223,7 @@ export class Simulator {
             this.settle();
             const ins = inputs.map((c) => c.props.value);
             const outs = outputs.map((c) => this.valueAtPin(c.id + ":in"));
-            rows.push({ ins, outs });
+            rows.push({ ins, outs, osc: this.oscillating });
         }
         inputs.forEach((c, i) => (c.props.value = saved[i]));
         this.state = savedState;

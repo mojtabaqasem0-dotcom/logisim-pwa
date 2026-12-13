@@ -48,7 +48,12 @@ const app = {
         if (structural) this.sim.rebuild();
         else this.sim.settle();
         editor.render();
-        if (save) scheduleSave();
+        if (save) {
+            // an action that changed nothing should not leave an empty undo step
+            const top = this.undoStack[this.undoStack.length - 1];
+            if (top !== undefined && top === JSON.stringify(this.circuit)) { this.undoStack.pop(); updateUndoButtons(); }
+            scheduleSave();
+        }
         updateEmptyHint();
         updateSelectionPanel();
         $("#osc-warning").hidden = !this.sim.oscillating;
@@ -299,12 +304,16 @@ function updateUndoButtons() {
     $("#btn-redo").disabled = !app.redoStack.length;
 }
 function undo() {
-    if (!app.undoStack.length) return;
+    const cur = JSON.stringify(app.circuit);
+    while (app.undoStack.length && app.undoStack[app.undoStack.length - 1] === cur) app.undoStack.pop();
+    if (!app.undoStack.length) return updateUndoButtons();
     app.redoStack.push(JSON.stringify(app.circuit));
     restore(app.undoStack.pop());
 }
 function redo() {
-    if (!app.redoStack.length) return;
+    const cur = JSON.stringify(app.circuit);
+    while (app.redoStack.length && app.redoStack[app.redoStack.length - 1] === cur) app.redoStack.pop();
+    if (!app.redoStack.length) return updateUndoButtons();
     app.undoStack.push(JSON.stringify(app.circuit));
     restore(app.redoStack.pop());
 }
@@ -374,20 +383,30 @@ $("#btn-truth").onclick = () => {
         box.innerHTML = `<p>عدد المداخل كبير (${t.inputs.length}). جدول الحقيقة يدعم حتى 8 مداخل.</p>`;
     } else {
         const name = (c, i, p) => escapeHtml(c.label || p + i);
-        const head = `<tr>${t.inputs.map((c, i) => `<th class="in">${name(c, i, "In")}</th>`).join("")}<th class="gap"></th>${t.outputs.map((c, i) => `<th class="out">${name(c, i, "Out")}</th>`).join("")}</tr>`;
+        t.inNames = uniqueNames(t.inputs, "In");
+        t.outNames = uniqueNames(t.outputs, "Out");
+        const head = `<tr>${t.inNames.map((n) => `<th class="in">${escapeHtml(n)}</th>`).join("")}<th class="gap"></th>${t.outNames.map((n) => `<th class="out">${escapeHtml(n)}</th>`).join("")}</tr>`;
         const body = t.rows
             .map((r) => `<tr>${r.ins.map((v) => `<td>${v}</td>`).join("")}<td class="gap"></td>${r.outs.map((v) => `<td class="${v === 1 ? "one" : v === 0 ? "zero" : "unk"}">${v}</td>`).join("")}</tr>`)
             .join("");
         box.innerHTML =
             (t.sequential ? `<p class="muted">الدائرة فيها عناصر ذاكرة، لذا قد يعتمد الناتج على الحالة السابقة.</p>` : "") +
+            (t.rows.some((r) => r.osc) ? `<p class="muted">تنبيه: الدائرة تتذبذب في بعض الحالات، لذا لا يمكن الاعتماد على هذه القيم.</p>` : "") +
             `<div class="table-wrap"><table class="truth">${head}${body}</table></div>` +
             exprBlock(t);
     }
     openSheet("truth-sheet");
 };
+// column names: the part's name, made unique so an equation never mixes two parts
+function uniqueNames(parts, prefix) {
+    const count = {};
+    parts.forEach((c) => (count[c.label] = (count[c.label] || 0) + 1));
+    return parts.map((c, i) => (c.label && count[c.label] === 1 ? c.label : (c.label || prefix) + (i + 1)));
+}
 function exprBlock(t) {
     // canonical sum of products for each output (only when fully defined)
-    const names = t.inputs.map((c, i) => c.label || "In" + i);
+    if (t.rows.some((r) => r.osc)) return "";
+    const names = t.inNames;
     const lines = t.outputs.map((o, j) => {
         const rows = t.rows.filter((r) => r.outs[j] === 1);
         if (t.rows.some((r) => r.outs[j] !== 0 && r.outs[j] !== 1)) return null;
@@ -395,7 +414,7 @@ function exprBlock(t) {
         if (!rows.length) expr = "0";
         else if (rows.length === t.rows.length) expr = "1";
         else expr = simplify(rows.map((r) => r.ins), names);
-        return `<div class="expr"><b dir="ltr">${escapeHtml(o.label || "Out" + j)} = ${expr}</b></div>`;
+        return `<div class="expr"><b dir="ltr">${escapeHtml(t.outNames[j])} = ${expr}</b></div>`;
     });
     const ok = lines.filter(Boolean);
     return ok.length ? `<h3>المعادلة المنطقية</h3>${ok.join("")}` : "";
