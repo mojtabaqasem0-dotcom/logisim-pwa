@@ -50,7 +50,7 @@ export function initShell() {
     });
     window.addEventListener("appinstalled", () => {
         showInstall(false);
-        toast("تم تثبيت التطبيق على جهازك ✓");
+        toast("تم تثبيت التطبيق على جهازك");
     });
     installBtns.forEach((b) =>
         b.addEventListener("click", async () => {
@@ -95,7 +95,7 @@ function registerSW() {
         navigator.serviceWorker.addEventListener("controllerchange", () => {
             if (first && !localStorage.getItem("offline-ready-shown")) {
                 localStorage.setItem("offline-ready-shown", "1");
-                toast("التطبيق محفوظ على جهازك ويعمل بدون إنترنت ✓");
+                toast("التطبيق محفوظ على جهازك ويعمل بدون إنترنت");
             }
         });
     });

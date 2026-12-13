@@ -44,7 +44,7 @@ if ("serviceWorker" in navigator) {
             sendLoadedResources();
             if (firstInstall && !localStorage.getItem("offline-ready-shown")) {
                 localStorage.setItem("offline-ready-shown", "1");
-                toast("تم حفظ التطبيق على جهازك، ويمكنك استخدامه بدون إنترنت ✓");
+                toast("تم حفظ التطبيق على جهازك، ويمكنك استخدامه بدون إنترنت");
             }
         });
         // CheerpJ keeps loading parts of the Java runtime lazily; sweep again later.

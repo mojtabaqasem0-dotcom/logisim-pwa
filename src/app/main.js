@@ -489,7 +489,7 @@ function showProjects() {
               .map(
                   ([id, p]) => `<div class="proj${id === app.projectId ? " current" : ""}">
             <button class="proj-open" data-open-project="${id}"><b>${escapeHtml(p.name)}</b><small>${new Date(p.updated).toLocaleString("ar-IQ")} · ${p.data.components.length} قطعة</small></button>
-            <button class="icon-btn danger" data-del-project="${id}" aria-label="حذف">🗑</button></div>`,
+            <button class="icon-btn danger" data-del-project="${id}" aria-label="حذف"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div>`,
               )
               .join("")
         : `<p class="muted">لا توجد مشاريع محفوظة بعد.</p>`;
@@ -537,7 +537,7 @@ $("#file-input").onchange = async (e) => {
         saveNow();
         setCircuit(data, { name: data.name || f.name.replace(/\.circuit\.json$|\.json$/i, "") });
         saveNow();
-        toast("تم فتح الملف ✓");
+        toast("تم فتح الملف");
     } catch {
         toast("تعذّر فتح الملف. اختر ملفاً محفوظاً من هذا التطبيق (.json)");
     }

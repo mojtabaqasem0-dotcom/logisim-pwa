@@ -18,7 +18,7 @@ export function toast(message, { action, onAction, timeout = 6000 } = {}) {
     }
     const x = document.createElement("button");
     x.className = "ghost";
-    x.textContent = "✕";
+    x.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
     x.setAttribute("aria-label", "إغلاق");
     x.onclick = () => el.remove();
     el.appendChild(x);
@@ -77,7 +77,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
 window.addEventListener("appinstalled", () => {
     installBtn.hidden = true;
     deferredPrompt = null;
-    toast("تم تثبيت التطبيق على جهازك ✓");
+    toast("تم تثبيت التطبيق على جهازك");
 });
 if (isIOS && !isStandalone) installBtn.hidden = false;
 
