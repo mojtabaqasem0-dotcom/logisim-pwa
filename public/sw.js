@@ -75,7 +75,7 @@ async function handleNavigate(req) {
     try {
         // Network first, but don't keep the user waiting on a bad connection
         // when a cached copy is available.
-        const hasCache = !!(await caches.match("./"));
+        const hasCache = !!(await caches.match(pageKey(req.url)));
         const network = fetch(req);
         const res = hasCache
             ? await Promise.race([
@@ -84,18 +84,29 @@ async function handleNavigate(req) {
               ])
             : await network;
         if (res.ok && new URL(req.url).origin === self.location.origin) {
+            // each page under its own key, so opening classic.html never
+            // replaces the main app in the offline cache
             const cache = await caches.open(SHELL_CACHE);
-            cache.put("./", res.clone());
+            cache.put(pageKey(req.url), res.clone());
         }
         return res;
     } catch (e) {
         const cached =
-            (await caches.match(req, { ignoreSearch: true })) ||
-            (await caches.match("./")) ||
-            (await caches.match("index.html"));
+            (await caches.match(pageKey(req.url))) ||
+            (await caches.match("index.html")) ||
+            (await caches.match("./"));
         if (cached) return cached;
         throw e;
     }
+}
+
+// "/app/" and "/app/index.html" are the same page; other pages keep their path
+function pageKey(url) {
+    const u = new URL(url);
+    u.hash = "";
+    u.search = "";
+    if (u.pathname.endsWith("/")) u.pathname += "index.html";
+    return u.href;
 }
 
 async function handle(req) {

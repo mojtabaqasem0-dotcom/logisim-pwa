@@ -130,19 +130,51 @@ export class Simulator {
     }
 
     // Propagate until nothing changes. A feedback loop left undecided (for
-    // example a fresh NOR latch) starts from 0, like a real circuit settling
-    // into one state. Returns false if the circuit oscillates.
+    // example a fresh latch) is settled into a stable state, the way a real
+    // circuit powers up into one: undecided loop outputs are tried at 0, then
+    // 1, until the whole circuit is stable. Only when no stable state can be
+    // reached is the circuit reported as oscillating.
     settle(maxRounds) {
         // a chain of N parts needs up to N rounds to settle
         if (!maxRounds) maxRounds = Math.max(200, 2 * this.circuit.components.length + 20);
-        let stable = this.propagate(maxRounds);
-        for (let guard = 0; stable && guard < (this.loopOuts || []).length; guard++) {
-            const k = this.loopOuts.find((o) => this.outVals.get(o) === X && this.drivenInputs(o));
-            if (!k) break;
+        const stable = this.propagate(maxRounds);
+        if (!stable || !this.undecided()) return stable;
+
+        const save = () => ({ out: new Map(this.outVals), net: new Map(this.netVal), st: new Map([...this.state].map(([k, v]) => [k, { ...v }])) });
+        const load = (s) => { this.outVals = new Map(s.out); this.netVal = new Map(s.net); this.state = new Map([...s.st].map(([k, v]) => [k, { ...v }])); };
+        const start = save();
+        let tries = 0;
+        const attempt = (pins) => {
+            if (++tries > 256) return false;
+            load(start);
+            for (const [k, v] of pins) this.outVals.set(k, v);
+            if (!this.propagate(maxRounds, pins)) return false;
+            const k = this.undecided(pins);
+            if (!k) return this.propagate(maxRounds); // release the held values
+            for (const v of [0, 1]) {
+                pins.set(k, v);
+                if (attempt(pins)) return true;
+                pins.delete(k);
+            }
+            return false;
+        };
+        if (attempt(new Map())) return true;
+        // no stable state exists: start the loops from 0 and let it run (it oscillates)
+        load(start);
+        const pins = new Map();
+        for (let k = this.undecided(pins); k; k = this.undecided(pins)) {
+            pins.set(k, 0);
             this.outVals.set(k, 0);
-            stable = this.propagate(maxRounds, k);
+            this.propagate(maxRounds, pins);
         }
-        return stable;
+        const ok = this.propagate(maxRounds);
+        if (ok && this.undecided()) { this.oscillating = true; return false; }
+        return ok;
+    }
+
+    // first loop output still unknown although all its inputs are driven
+    undecided(pins) {
+        return (this.loopOuts || []).find((o) => (!pins || !pins.has(o)) && this.outVals.get(o) === X && this.drivenInputs(o));
     }
 
     // true when every input of the component owning out key k has a driver
@@ -155,7 +187,8 @@ export class Simulator {
     }
 
     // pinned: an output held at its value for the first round (loop start-up)
-    propagate(maxRounds, pinned = null) {
+    // pins: outputs held at a fixed value while the rest settles
+    propagate(maxRounds, pins = null) {
         this.oscillating = false;
         for (let round = 0; round < maxRounds; round++) {
             let changed = false;
@@ -169,7 +202,7 @@ export class Simulator {
                 const out = d.eval(c, this.inputsOf(c), this.state.get(c.id)) || {};
                 for (const [pid, v] of Object.entries(out)) {
                     const key = c.id + ":" + pid;
-                    if (round === 0 && key === pinned) continue;
+                    if (pins && pins.has(key)) continue;
                     if (this.outVals.get(key) !== v) { this.outVals.set(key, v); changed = true; }
                 }
             }
@@ -230,7 +263,8 @@ export class Simulator {
         this.outVals = savedOut;
         this.netVal = savedNet;
         this.settle();
-        const sequential = comps.some((c) => LIB[c.type] && LIB[c.type].category === "memory");
+        // memory parts, or a feedback loop built from gates (a latch)
+        const sequential = comps.some((c) => LIB[c.type] && LIB[c.type].category === "memory") || (this.loopOuts || []).length > 0;
         return { inputs, outputs, rows, sequential };
     }
 }

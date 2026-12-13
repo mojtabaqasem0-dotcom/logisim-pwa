@@ -343,6 +343,9 @@ function restore(json) {
     // same simulator: flip-flops and gate latches keep what they remember
     app.sim.circuit = app.circuit;
     app.sim.rebuild();
+    // the clock speed is part of the snapshot: keep the selector and timer in step
+    $("#clock-hz").value = String(app.circuit.clockHz || 1);
+    restartClock();
     if (editor.selection) {
         const s = editor.selection;
         const exists = s.kind === "comp" ? app.circuit.components.some((c) => c.id === s.id) : app.circuit.wires.some((w) => w.id === s.id);
@@ -411,7 +414,7 @@ $("#btn-truth").onclick = () => {
             .map((r) => `<tr>${r.ins.map((v) => `<td>${v}</td>`).join("")}<td class="gap"></td>${r.outs.map((v) => `<td class="${v === 1 ? "one" : v === 0 ? "zero" : "unk"}">${v}</td>`).join("")}</tr>`)
             .join("");
         box.innerHTML =
-            (t.sequential ? `<p class="muted">الدائرة فيها عناصر ذاكرة، لذا قد يعتمد الناتج على الحالة السابقة.</p>` : "") +
+            (t.sequential ? `<p class="muted">الدائرة فيها ذاكرة (قلّابات أو تغذية راجعة)، لذا يعتمد الناتج على الحالة السابقة، ولا تُكتب لها معادلة.</p>` : "") +
             (t.rows.some((r) => r.osc) ? `<p class="muted">تنبيه: الدائرة تتذبذب في بعض الحالات، لذا لا يمكن الاعتماد على هذه القيم.</p>` : "") +
             `<div class="table-wrap"><table class="truth">${head}${body}</table></div>` +
             exprBlock(t);
@@ -422,11 +425,22 @@ $("#btn-truth").onclick = () => {
 function uniqueNames(parts, prefix) {
     const count = {};
     parts.forEach((c) => (count[c.label] = (count[c.label] || 0) + 1));
-    return parts.map((c, i) => (c.label && count[c.label] === 1 ? c.label : (c.label || prefix) + (i + 1)));
+    const names = parts.map((c) => (c.label && count[c.label] === 1 ? c.label : null));
+    const taken = new Set(names.filter(Boolean));
+    parts.forEach((c, i) => {
+        if (names[i]) return;
+        const base = c.label || prefix;
+        let k = i + 1;
+        while (taken.has(base + k)) k++;
+        names[i] = base + k;
+        taken.add(names[i]);
+    });
+    return names;
 }
 function exprBlock(t) {
     // canonical sum of products for each output (only when fully defined)
-    if (t.rows.some((r) => r.osc)) return "";
+    // no equation for memory circuits or oscillating ones: it would be misleading
+    if (t.sequential || t.rows.some((r) => r.osc)) return "";
     const names = t.inNames;
     const lines = t.outputs.map((o, j) => {
         const rows = t.rows.filter((r) => r.outs[j] === 1);
@@ -434,7 +448,10 @@ function exprBlock(t) {
         let expr;
         if (!rows.length) expr = "0";
         else if (rows.length === t.rows.length) expr = "1";
-        else expr = simplify(rows.map((r) => r.ins), names);
+        else {
+            expr = simplify(rows.map((r) => r.ins), names);
+            if (!simplify.exact) expr += ` <small class="muted">(صحيحة، وقد توجد صيغة أقصر)</small>`;
+        }
         return `<div class="expr"><b dir="ltr">${escapeHtml(t.outNames[j])} = ${expr}</b></div>`;
     });
     const ok = lines.filter(Boolean);
@@ -461,17 +478,44 @@ function simplify(minterms, names) {
         terms.forEach((t) => !used.has(t) && primes.add(t));
         terms = [...next];
     }
-    // greedy cover
+    // exact cover: fewest terms, then fewest literals (branch and bound)
     const covers = (p, m) => [...p].every((ch, k) => ch === "-" || ch === m[k]);
-    let left = minterms.map((b) => b.join(""));
-    const chosen = [];
+    const lits = (p) => [...p].filter((ch) => ch !== "-").length;
     const plist = [...primes];
-    while (left.length) {
-        plist.sort((a, b) => left.filter((m) => covers(b, m)).length - left.filter((m) => covers(a, m)).length);
-        const p = plist.shift();
-        chosen.push(p);
-        left = left.filter((m) => !covers(p, m));
+    const all = minterms.map((b) => b.join(""));
+    const costOf = (ps) => [ps.length, ps.reduce((a, p) => a + lits(p), 0)];
+    const better = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+    // start from a greedy answer, then search for a smaller one within a budget
+    let best = [], left0 = all.slice();
+    while (left0.length) {
+        const p = plist.reduce((x, y) => {
+            const cx = left0.filter((m) => covers(x, m)).length, cy = left0.filter((m) => covers(y, m)).length;
+            return cy > cx || (cy === cx && lits(y) < lits(x)) ? y : x;
+        });
+        best.push(p);
+        left0 = left0.filter((m) => !covers(p, m));
     }
+    let bestCost = costOf(best);
+    const deadline = Date.now() + 250; // keep the page responsive
+    simplify.exact = true;
+    (function search(left, picked, cost) {
+        if (!simplify.exact || Date.now() > deadline) { simplify.exact = false; return; }
+        if (!left.length) { if (better(cost, bestCost)) { best = picked.slice(); bestCost = cost; } return; }
+        if (cost[0] + 1 > bestCost[0]) return; // needs at least one more term
+        // branch on the minterm with the fewest primes covering it
+        let cands = null;
+        for (const x of left) {
+            const c = plist.filter((p) => covers(p, x));
+            if (!cands || c.length < cands.length) cands = c;
+        }
+        cands.sort((a, b) => lits(a) - lits(b));
+        for (const p of cands) {
+            picked.push(p);
+            search(left.filter((x) => !covers(p, x)), picked, [cost[0] + 1, cost[1] + lits(p)]);
+            picked.pop();
+        }
+    })(all, [], [0, 0]);
+    const chosen = best;
     return chosen
         .map((p) => [...p].map((ch, k) => (ch === "-" ? "" : ch === "1" ? escapeHtml(names[k]) : escapeHtml(names[k]) + "'")).filter(Boolean).join("·") || "1")
         .join(" + ");
