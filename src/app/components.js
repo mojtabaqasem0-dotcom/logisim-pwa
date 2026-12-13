@@ -255,7 +255,8 @@ def({
     category: "io",
     props: {},
     size: () => ({ w: 6, h: 8 }),
-    pins: () => ["b0", "b1", "b2", "b3"].map((id, i) => ({ ...inL(id, 1 + 2 * i, String(i)), lead: null })),
+    dark: true,
+    pins: () => ["b0", "b1", "b2", "b3"].map((id, i) => inL(id, 1 + 2 * i, String(1 << i))),
     eval: () => ({}),
     draw(c, st, inp) {
         // an unconnected bit counts as 0 (like a partly wired display); a conflict blanks it
@@ -264,9 +265,9 @@ def({
         const segs = n === null ? 0 : hexDigitSegs(n);
         const on = [0, 1, 2, 3, 4, 5, 6].map((i) => (segs >> i) & 1);
         return (
-            `<rect x="0" y="0" width="${S(6)}" height="${S(8)}" rx="6" fill="#18181b" stroke="var(--part-stroke)" stroke-width="2"/>` +
-            sevenSegSvg(18, 12, on, 0) +
-            ["1", "2", "4", "8"].map((l, i) => txt(5, S(1 + 2 * i), l, 7, "start", 'fill="#a1a1aa"')).join("")
+            stubs(this.pins(c)) +
+            `<rect x="${S(1)}" y="0" width="${S(5)}" height="${S(8)}" rx="6" fill="#18181b" stroke="var(--part-stroke)" stroke-width="2"/>` +
+            sevenSegSvg(24, 12, on, 0)
         );
     },
 });
@@ -277,14 +278,15 @@ def({
     category: "io",
     props: {},
     size: () => ({ w: 6, h: 16 }),
-    pins: () => ["a", "b", "c", "d", "e", "f", "g", "dp"].map((id, i) => ({ id, x: 0, y: 1 + 2 * i, dir: "in", label: id })),
+    dark: true,
+    pins: () => ["a", "b", "c", "d", "e", "f", "g", "dp"].map((id, i) => inL(id, 1 + 2 * i, id)),
     eval: () => ({}),
     draw(c, st, inp) {
         const on = ["a", "b", "c", "d", "e", "f", "g"].map((k) => (inp && inp[k] === 1 ? 1 : 0));
         return (
-            `<rect x="0" y="0" width="${S(6)}" height="${S(16)}" rx="6" fill="#18181b" stroke="var(--part-stroke)" stroke-width="2"/>` +
-            sevenSegSvg(18, 50, on, inp && inp.dp === 1) +
-            ["a", "b", "c", "d", "e", "f", "g", "dp"].map((l, i) => txt(5, S(1 + 2 * i), l, 7, "start", 'fill="#a1a1aa"')).join("")
+            stubs(this.pins(c)) +
+            `<rect x="${S(1)}" y="0" width="${S(5)}" height="${S(16)}" rx="6" fill="#18181b" stroke="var(--part-stroke)" stroke-width="2"/>` +
+            sevenSegSvg(24, 50, on, inp && inp.dp === 1)
         );
     },
 });
@@ -298,13 +300,8 @@ function boxDraw(w, h, title, pins, opts = {}) {
     } else {
         s += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="4" ${bodyFill}/>`;
     }
-    s += txt((x0 + x1) / 2, (y0 + y1) / 2, title, opts.titleSize || 10, "middle", 'font-weight="700" fill="currentColor"');
-    for (const p of pins) {
-        if (!p.label) continue;
-        if (p.x === 0) s += txt(x0 + 3, S(p.y), p.label, 8, "start", 'fill="var(--pin-label)"');
-        else if (p.x === w) s += txt(x1 - 3, S(p.y), p.label, 8, "end", 'fill="var(--pin-label)"');
-        else s += txt(S(p.x), y1 - 6, p.label, 8, "middle", 'fill="var(--pin-label)"');
-    }
+    s += txt((x0 + x1) / 2 + (opts.titleDx || 0), opts.titleY != null ? opts.titleY : (y0 + y1) / 2, title, opts.titleSize || 10, "middle", 'font-weight="700" fill="currentColor"');
+    // pin labels are drawn upright by the editor (see pinLabels in editor.js)
     if (opts.clock) {
         const cy = S(opts.clock);
         s += `<path d="M${x0} ${cy - 5} L${x0 + 7} ${cy} L${x0} ${cy + 5}" stroke="var(--part-stroke)" stroke-width="1.5" fill="none"/>`;
@@ -368,7 +365,7 @@ def({
     },
     draw(c) {
         const { w, h } = this.size(c);
-        return boxDraw(w, h, "MUX", this.pins(c), { trapezoid: true, bottomPins: true, titleSize: 9 });
+        return boxDraw(w, h, "MUX", this.pins(c), { trapezoid: true, bottomPins: true, titleSize: 9, titleDx: 5 });
     },
 });
 
@@ -398,7 +395,7 @@ def({
     },
     draw(c) {
         const { w, h } = this.size(c);
-        return boxDraw(w, h, "DMX", this.pins(c), { bottomPins: true, titleSize: 9 });
+        return boxDraw(w, h, "DMX", this.pins(c), { bottomPins: true, titleSize: 9, titleDx: -5 });
     },
 });
 
@@ -428,7 +425,7 @@ def({
     },
     draw(c) {
         const { w, h } = this.size(c);
-        return boxDraw(w, h, "DEC", this.pins(c), { titleSize: 9 });
+        return boxDraw(w, h, "DEC", this.pins(c), { titleSize: 9, titleY: S(h) - 11 });
     },
 });
 

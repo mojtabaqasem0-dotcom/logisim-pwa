@@ -142,6 +142,9 @@ a { color: var(--brand-2); }
 .pin.v1 { stroke: var(--v1); }
 .pin.out.v1 { fill: var(--v1); }
 .pin-target { fill: rgba(29,143,216,.25); stroke: var(--brand-2); stroke-width: 2; pointer-events: none; }
+.pin-lbl { direction: ltr; unicode-bidi: isolate; font: 700 9px system-ui, sans-serif; fill: #1e293b; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; dominant-baseline: central; pointer-events: none; }
+.pin-lbl.long { font-size: 7.5px; }
+.pin-lbl.dark { fill: #f4f4f5; stroke: #18181b; }
 .part-label { font-size: 12px; font-weight: 700; fill: #334155; pointer-events: none; font-family: system-ui, sans-serif; }
 
 /* ---------- overlays on the stage ---------- */

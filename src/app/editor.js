@@ -16,6 +16,9 @@ export class Editor extends EventTarget {
         this.view = { x: -40, y: -40, scale: 1.6 };
         this.selection = null; // {kind:'comp'|'wire', id}
         this.pointers = new Map();
+        // extra fingers pressing input parts (buttons, switches) while another
+        // finger is already down: each one works on its own, like a real panel
+        this.presses = new Map();
         this.gesture = null;
 
         this.root = document.createElementNS(NS, "g");
@@ -136,6 +139,8 @@ export class Editor extends EventTarget {
             const rot = c.rot || 0;
             const tr = `translate(${c.x * G} ${c.y * G}) rotate(${rot} ${(w * G) / 2} ${(h * G) / 2})`;
             let body = d.draw(c, st, inp);
+            // keep writing on parts upright when the part is turned
+            if (rot) body = body.replace(/<text x="([-\d.]+)" y="([-\d.]+)"/g, (m, x, y) => `<text transform="rotate(${-rot} ${x} ${y})" x="${x}" y="${y}"`);
             // colour lead lines by value
             const pins = sim.pinsOf.get(c.id) || [];
             body = body.replace(/class="lead" data-pin="([^"]+)"/g, (m, pid) => `class="lead ${valClass(sim.valueAtPin(c.id + ":" + pid))}"`);
@@ -148,6 +153,7 @@ export class Editor extends EventTarget {
                 const v = sim.valueAtPin(c.id + ":" + p.id);
                 cs += `<circle class="pin ${p.dir} ${valClass(v)}" cx="${p.wx * G}" cy="${p.wy * G}" r="3"/>`;
             }
+            cs += this.pinLabels(c, d, pins);
             if (c.label) {
                 const b = bounds(c);
                 cs += `<text class="part-label" x="${(b.x + b.w / 2) * G}" y="${b.y * G - 8}" text-anchor="middle">${escapeHtml(c.label)}</text>`;
@@ -178,9 +184,27 @@ export class Editor extends EventTarget {
         return null;
     }
 
+    // pin names (A, B, Cin, a..g ...) drawn upright whatever the rotation,
+    // just inside the body next to their pin, with a halo so they stay readable
+    pinLabels(c, d, pins) {
+        const b = bounds(c);
+        let s = "";
+        for (const p of pins) {
+            if (!p.label) continue;
+            let x = p.wx * G, y = p.wy * G, anchor = "middle";
+            if (p.wx === b.x) { x += G + 4; anchor = "start"; }
+            else if (p.wx === b.x + b.w) { x -= G + 4; anchor = "end"; }
+            else if (p.wy === b.y) y += G + 7;
+            else y -= G + 7;
+            s += `<text class="pin-lbl${d.dark ? " dark" : ""}${p.label.length > 2 ? " long" : ""}" x="${x}" y="${y}" text-anchor="${anchor}">${escapeHtml(p.label)}</text>`;
+        }
+        return s;
+    }
+
     // ---------- pointer handling ----------
     onDown(e) {
         this.svg.setPointerCapture(e.pointerId);
+        if (this.pointers.size > 0 && this.isTouch(e) && this.extraPress(e)) return;
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
         if (this.pointers.size === 2) {
@@ -223,6 +247,75 @@ export class Editor extends EventTarget {
         this.gesture = { type: "pan", start, last: start, moved: false };
     }
 
+    // another finger is already down. A finger that lands on an input part
+    // presses it by itself; a finger next to a held input part is ignored so
+    // the held one stays pressed; anything else falls through (pinch).
+    extraPress(e) {
+        const tgt = this.targetOf(e);
+        let c = tgt && tgt.kind === "comp" ? this.circuit.components.find((x) => x.id === tgt.id) : null;
+        if (!c) {
+            const pin = this.pinAt(e.clientX, e.clientY, true);
+            if (pin && LIB[pin.comp.type].pins(pin.comp).length === 1) c = pin.comp;
+        }
+        const d = c && LIB[c.type];
+        if (d && (d.press || d.tap)) {
+            if (d.press) {
+                d.press(c, true);
+                this.app.changed({ structural: false, save: false });
+            }
+            this.presses.set(e.pointerId, this.pressEntry(e, c));
+            return true;
+        }
+        const g = this.gesture;
+        if (g && g.type === "move" && g.pressed && !g.moved) {
+            this.presses.set(e.pointerId, this.pressEntry(e, null));
+            return true;
+        }
+        return false;
+    }
+
+    pressEntry(e, comp) {
+        const start = { x: e.clientX, y: e.clientY };
+        const [m] = [...this.pointers.values()];
+        return { comp, start, pos: start, moved: !comp, d0: m ? Math.hypot(m.x - start.x, m.y - start.y) : 0 };
+    }
+
+    // two fingers down, one of them pressing a part: if they spread apart or
+    // pinch together it is a zoom after all, wherever they started
+    checkPinch() {
+        if (this.pointers.size !== 1 || this.presses.size !== 1) return;
+        const [[pid, pr]] = [...this.presses];
+        const [m] = [...this.pointers.values()];
+        const dist = Math.hypot(m.x - pr.pos.x, m.y - pr.pos.y);
+        if (Math.abs(dist - pr.d0) < 24) return;
+        this.presses.delete(pid);
+        if (pr.comp && LIB[pr.comp.type].press && this.circuit.components.includes(pr.comp)) {
+            LIB[pr.comp.type].press(pr.comp, false);
+            this.app.changed({ structural: false, save: false });
+        }
+        this.cancelGesture();
+        this.pointers.set(pid, pr.pos);
+        const [a, b] = [...this.pointers.values()];
+        this.gesture = { type: "pinch", dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    }
+
+    endPress(e, cancelled) {
+        const p = this.presses.get(e.pointerId);
+        this.presses.delete(e.pointerId);
+        if (!p.comp) return;
+        const d = LIB[p.comp.type];
+        if (!this.circuit.components.includes(p.comp)) return;
+        if (d.press) {
+            d.press(p.comp, false);
+            this.app.changed({ structural: false, save: false });
+        }
+        if (!cancelled && !p.moved && d.tap) {
+            this.app.snapshot();
+            d.tap(p.comp);
+            this.app.changed({ structural: false, save: true, history: false });
+        }
+    }
+
     nearPin(pin, e, touch, frac) {
         const p = this.toWorld(e.clientX, e.clientY);
         const radius = ((touch ? 22 : 10) * frac) / this.view.scale;
@@ -230,11 +323,24 @@ export class Editor extends EventTarget {
     }
 
     onMove(e) {
+        const pr = this.presses.get(e.pointerId);
+        if (pr) {
+            pr.pos = { x: e.clientX, y: e.clientY };
+            // a finger that slides far off is a slip, not a tap
+            if (Math.hypot(e.clientX - pr.start.x, e.clientY - pr.start.y) > 24) pr.moved = true;
+            this.checkPinch();
+            return;
+        }
         if (!this.pointers.has(e.pointerId)) {
             this.hover(e);
             return;
         }
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.presses.size > 0 && this.gesture && this.gesture.type !== "pinch") {
+            // another finger is pressing: hold still (no drag/pan) unless it turns into a pinch
+            this.checkPinch();
+            return;
+        }
         const g = this.gesture;
         if (!g) return;
         const slop = this.isTouch(e) ? 8 : 4;
@@ -295,6 +401,7 @@ export class Editor extends EventTarget {
     }
 
     onUp(e, cancelled) {
+        if (this.presses.has(e.pointerId)) { this.endPress(e, cancelled); return; }
         const g = this.gesture;
         this.pointers.delete(e.pointerId);
         if (g && g.type === "pinch") {
