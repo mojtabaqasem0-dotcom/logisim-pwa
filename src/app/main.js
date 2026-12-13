@@ -90,6 +90,8 @@ function scheduleSave() {
 }
 function saveNow() {
     const all = loadAll();
+    // an empty, never-saved project is not worth a place in "my projects"
+    if (!app.projectId && !app.circuit.components.length) return;
     if (!app.projectId) app.projectId = uid();
     all[app.projectId] = { name: app.projectName || "دائرة جديدة", updated: Date.now(), data: app.circuit };
     saveAll(all);
@@ -592,7 +594,12 @@ $("#projects-list").addEventListener("click", (e) => {
         if (!confirm(`حذف المشروع "${all[id] && all[id].name}"؟`)) return;
         delete all[id];
         saveAll(all);
-        if (id === app.projectId) setCircuit(emptyCircuit(), { name: "دائرة جديدة" });
+        if (id === app.projectId) {
+            // open the most recent remaining project, or a fresh empty one
+            const next = Object.entries(all).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0))[0];
+            if (next) setCircuit(next[1].data, { id: next[0], name: next[1].name });
+            else { app.projectId = null; setCircuit(emptyCircuit(), { name: "دائرة جديدة" }); }
+        }
         showProjects();
     }
 });
@@ -603,7 +610,10 @@ function exportFile() {
     const blob = new Blob([data], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = (app.projectName || "circuit").replace(/[\\/:*?"<>|]/g, "_") + ".circuit.json";
+    // ASCII file name: some browsers drop non-Latin names and save a file
+    // called "download" with no extension. The project name is kept inside the file.
+    const d = new Date(), z = (n) => String(n).padStart(2, "0");
+    a.download = `manara-lab-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.circuit.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
