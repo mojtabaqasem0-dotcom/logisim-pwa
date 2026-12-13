@@ -17,6 +17,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      BRAND_LOGO_URL: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,6 +26,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Optional brand logo shown in the header (set BRAND_LOGO_URL to enable)
+      - name: Fetch brand logo
+        if: env.BRAND_LOGO_URL != ''
+        run: curl -fsSL "$BRAND_LOGO_URL" -o public/images/brand-logo.png
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

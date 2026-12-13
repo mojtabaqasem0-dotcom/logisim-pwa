@@ -64,6 +64,7 @@ export async function loadExample(examplePath, exampleName) {
     document.querySelectorAll("details").forEach((details) => {
         details.open = false
     })
+    window.dispatchEvent(new Event("example-loaded"));
 }
 
 function disableButton(name) {

@@ -9,6 +9,7 @@ import {Java_com_cburch_logisim_gui_main_ExportImage_DownloadFile,
 import {Java_com_cburch_logisim_gui_start_Startup_setJava, loadExample} from "./exampleFunctions.js";
 import "./closeAlert.js";
 import * as idb from "idb";
+import "./ui.js";
 import "./pwa.js";
 
 window.idb = idb;

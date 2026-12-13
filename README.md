@@ -13,11 +13,13 @@
 <br/>
 
 > [!NOTE]
-> **This is a PWA build of [Logisim.app](https://github.com/De-Rossi-Consulting/logisim.app)** by [DRS Software](https://drs.software/).
-> The application itself is unchanged. This fork only adds what is needed to install it on a phone's home screen and use it offline:
-> a web app manifest and icons (`public/manifest.webmanifest`, `public/icons/`), a service worker (`public/sw.js`, `src/javascript/pwa.js`)
-> that caches the app and the CheerpJ runtime after the first visit, relative paths so it can be served from a sub-path,
-> and a GitHub Pages deployment workflow. All credit for the port goes to the original authors; licensed under the GPLv2 like the original.
+> **مختبر الدوائر المنطقية – جامعة المنارة**: a PWA build of [Logisim.app](https://github.com/De-Rossi-Consulting/logisim.app) by [DRS Software](https://drs.software/),
+> itself a browser port of [Logisim 2.7.2](https://www.cburch.com/logisim/) by Carl Burch. Live at https://mojtabaqasem0-dotcom.github.io/logisim-pwa/
+>
+> Logisim itself is unchanged. This fork adds: an Arabic app shell (header, examples, about, install and fullscreen buttons, loading screen,
+> offline/update notices), a layout that fits phones (1024px virtual width with pinch-zoom), tablets and computers, iOS/Android home-screen
+> support (manifest, icons, safe areas), and a service worker that caches the app and the CheerpJ runtime so it works offline after the first visit.
+> All credit for Logisim and the browser port goes to the original authors; licensed under the GPLv2 like the original.
 
 ## About
 
