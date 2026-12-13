@@ -133,8 +133,9 @@ setTimeout(() => { clearInterval(bootTimer); bootDone(); }, 120000);
 // ---------- phone in portrait: suggest landscape ----------
 function maybeRotateHint() {
     if (!root.classList.contains("is-phone")) return;
-    if (window.matchMedia("(orientation: portrait)").matches) {
-        toast("للحصول على مساحة أكبر، أدِر الهاتف بالعرض 📱↔️", { timeout: 7000 });
+    if (window.matchMedia("(orientation: portrait)").matches && !localStorage.getItem("rotate-hint-shown")) {
+        localStorage.setItem("rotate-hint-shown", "1");
+        toast("نصيحة: أدِر الهاتف بالعرض لمساحة رسم أكبر، وكبّر بإصبعين عند الحاجة", { timeout: 7000 });
     }
 }
 

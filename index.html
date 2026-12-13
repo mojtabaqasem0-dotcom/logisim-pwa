@@ -3,17 +3,34 @@
   <head>
     <meta charset="utf-8" />
     <script>
-      // Phones get a 1024px-wide layout (Logisim is a desktop app and needs the room;
-      // pinch-zoom stays enabled). Tablets and computers use their real width.
+      // Phones: Logisim is a desktop app and needs room, so phones get a wider
+      // virtual layout (720px in portrait, 1024px in landscape) with pinch-zoom kept on.
+      // --k = layout px per real screen px, used to keep our buttons finger-sized.
+      // Tablets and computers use their real width.
       (function () {
         var small = Math.min(screen.width, screen.height) < 600;
+        var root = document.documentElement;
         var m = document.createElement("meta");
         m.name = "viewport";
-        m.content = small
-          ? "width=1024, viewport-fit=cover"
-          : "width=device-width, initial-scale=1, viewport-fit=cover";
         document.head.appendChild(m);
-        document.documentElement.classList.toggle("is-phone", small);
+        root.classList.toggle("is-phone", small);
+        if (!small) {
+          m.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+          return;
+        }
+        function apply() {
+          var portrait = window.matchMedia("(orientation: portrait)").matches;
+          var physical = portrait
+            ? Math.min(screen.width, screen.height)
+            : Math.max(screen.width, screen.height);
+          var layout = portrait ? 720 : 1024;
+          m.content = "width=" + layout + ", viewport-fit=cover";
+          root.style.setProperty("--k", (layout / physical).toFixed(3));
+          root.classList.toggle("is-portrait", portrait);
+        }
+        apply();
+        window.addEventListener("orientationchange", function () { setTimeout(apply, 150); });
+        window.addEventListener("resize", apply);
       })();
     </script>
     <title>مختبر الدوائر المنطقية | جامعة المنارة</title>
@@ -48,7 +65,7 @@
           </g>
         </svg>
         <div class="brand-text">
-          <span class="brand-title">مختبر الدوائر المنطقية</span>
+          <span class="brand-title"><span class="long">مختبر الدوائر المنطقية</span><span class="short">مختبر الدوائر</span></span>
           <span class="brand-sub">جامعة المنارة · Logisim</span>
         </div>
       </div>
