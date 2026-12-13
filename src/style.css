@@ -54,7 +54,7 @@ body {
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand-logo {
-    height: 40px; width: auto; border-radius: 8px; background: #fff; padding: 2px;
+    height: 42px; width: auto; border-radius: 8px; background: #fff; padding: 3px 5px; box-sizing: border-box;
 }
 .brand-mark { height: 34px; width: 34px; flex: none; }
 .brand-logo:not([hidden]) + .brand-mark { display: none; }
@@ -266,3 +266,4 @@ div#cheerpjDisplay.status:after {
     background-size: 300px !important;
     background-color: white !important;
   }
+html.is-phone .brand-logo { height: 48px; }
