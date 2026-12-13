@@ -1,0 +1,597 @@
+// App shell for the circuit simulator: palette, toolbar, selection panel,
+// projects, files, truth table, clock.
+import { LIB, CATEGORIES, G, bounds } from "./components.js";
+import { Simulator } from "./sim.js";
+import { Editor } from "./editor.js";
+import { EXAMPLES } from "./examples.js";
+import { toast, openSheet, closeSheets, initShell } from "./shell.js";
+
+// iOS Safari: stop the page itself from zooming on pinch; the canvas handles it
+for (const ev of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
+
+const $ = (s) => document.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const STORE = "manara-lab-projects-v1";
+const CURRENT = "manara-lab-current-v1";
+
+// ---------- projects storage ----------
+function loadAll() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
+}
+function saveAll(all) {
+    localStorage.setItem(STORE, JSON.stringify(all));
+}
+function emptyCircuit() {
+    return { version: 1, components: [], wires: [], clockHz: 1 };
+}
+
+// ---------- app ----------
+const app = {
+    projectId: null,
+    projectName: "",
+    circuit: emptyCircuit(),
+    sim: null,
+    undoStack: [],
+    redoStack: [],
+    running: true,
+    clockTimer: null,
+
+    snapshot() {
+        this.undoStack.push(JSON.stringify(this.circuit));
+        if (this.undoStack.length > 150) this.undoStack.shift();
+        this.redoStack = [];
+        updateUndoButtons();
+    },
+    changed({ structural = true, save = true } = {}) {
+        if (structural) this.sim.rebuild();
+        else this.sim.settle();
+        editor.render();
+        if (save) scheduleSave();
+        updateEmptyHint();
+        updateSelectionPanel();
+        $("#osc-warning").hidden = !this.sim.oscillating;
+    },
+    addWire(a, b) {
+        const exists = this.circuit.wires.some((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a));
+        if (exists) return;
+        // keep outputs first for readability
+        this.snapshot();
+        this.circuit.wires.push({ id: uid(), a, b });
+        this.changed();
+        haptic();
+    },
+};
+
+let saveTimer = null;
+function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 400);
+}
+function saveNow() {
+    const all = loadAll();
+    if (!app.projectId) app.projectId = uid();
+    all[app.projectId] = { name: app.projectName || "دائرة جديدة", updated: Date.now(), data: app.circuit };
+    saveAll(all);
+    localStorage.setItem(CURRENT, app.projectId);
+}
+
+function setCircuit(circuit, { id = null, name = "دائرة جديدة", fit = true } = {}) {
+    app.circuit = normalize(circuit);
+    app.projectId = id;
+    app.projectName = name;
+    app.sim = new Simulator(app.circuit);
+    app.undoStack = [];
+    app.redoStack = [];
+    updateUndoButtons();
+    editor.selection = null;
+    editor.render();
+    if (fit) requestAnimationFrame(() => editor.fit());
+    $("#project-name").textContent = app.projectName;
+    $("#clock-hz").value = String(app.circuit.clockHz || 1);
+    updateEmptyHint();
+    updateSelectionPanel();
+    restartClock();
+}
+function normalize(c) {
+    const out = { version: 1, components: [], wires: [], clockHz: 1, ...c };
+    out.components = (out.components || []).filter((x) => LIB[x.type]).map((x) => ({ rot: 0, label: "", ...x, props: { ...LIB[x.type].props, ...(x.props || {}) } }));
+    const ids = new Set(out.components.map((x) => x.id));
+    out.wires = (out.wires || []).filter((w) => ids.has(w.a.split(":")[0]) && ids.has(w.b.split(":")[0]));
+    return out;
+}
+
+// ---------- editor ----------
+const editor = new Editor($("#canvas"), app);
+window.__lab = { app, editor };
+app.sim = new Simulator(app.circuit);
+editor.addEventListener("selection", updateSelectionPanel);
+
+// ---------- palette ----------
+function iconSvg(type) {
+    const d = LIB[type];
+    const c = { id: "icon", type, x: 0, y: 0, rot: 0, props: { ...d.props }, label: "" };
+    const { w, h } = d.size(c);
+    const pad = 4;
+    return `<svg viewBox="${-pad} ${-pad} ${w * G + 2 * pad} ${h * G + 2 * pad}" class="icon-svg" aria-hidden="true">${d.draw(c, {}, {})}</svg>`;
+}
+function buildPalette() {
+    const tabs = $("#palette-tabs");
+    const items = $("#palette-items");
+    tabs.innerHTML = CATEGORIES.map((cat, i) => `<button class="chip${i === 0 ? " active" : ""}" data-cat="${cat.id}">${cat.name}</button>`).join("");
+    const show = (catId) => {
+        const cat = CATEGORIES.find((c) => c.id === catId);
+        items.innerHTML = cat.types
+            .map((t) => `<button class="pal-item" data-type="${t}" title="${LIB[t].name}">${iconSvg(t)}<span>${LIB[t].name}</span></button>`)
+            .join("");
+        tabs.querySelectorAll(".chip").forEach((b) => b.classList.toggle("active", b.dataset.cat === catId));
+    };
+    tabs.addEventListener("click", (e) => {
+        const b = e.target.closest(".chip");
+        if (b) show(b.dataset.cat);
+    });
+    items.addEventListener("click", (e) => {
+        const b = e.target.closest(".pal-item");
+        if (b) addComponent(b.dataset.type);
+    });
+    show(CATEGORIES[0].id);
+}
+
+function nextLabel(kind) {
+    const used = new Set(app.circuit.components.map((c) => c.label));
+    if (kind === "input") {
+        for (const ch of "ABCDEFGHIJKLMNOPQRSTUVW") if (!used.has(ch)) return ch;
+    } else {
+        for (let i = 0; i < 100; i++) if (!used.has("Y" + i)) return "Y" + i;
+    }
+    return "";
+}
+
+function addComponent(type) {
+    const d = LIB[type];
+    app.snapshot();
+    const c = { id: uid(), type, x: 0, y: 0, rot: 0, props: { ...d.props }, label: d.autoLabel ? nextLabel(d.autoLabel) : "" };
+    const { w, h } = d.size(c);
+    const center = editor.centerGrid();
+    c.x = center.x - Math.round(w / 2);
+    c.y = center.y - Math.round(h / 2);
+    // find a free spot near the centre (spiral outwards)
+    const ox = c.x, oy = c.y;
+    outer: for (let r = 0; r < 12; r++)
+        for (let dx = -r; dx <= r; dx++)
+            for (let dy = -r; dy <= r; dy++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+                c.x = ox + dx * 4;
+                c.y = oy + dy * 4;
+                if (!overlaps(c)) break outer;
+            }
+    app.circuit.components.push(c);
+    app.changed();
+    editor.select({ kind: "comp", id: c.id });
+    if (window.matchMedia("(max-width: 820px)").matches) $("#palette").classList.remove("open");
+    haptic();
+}
+function overlaps(c) {
+    const b = bounds(c);
+    return app.circuit.components.some((o) => {
+        if (o === c) return false;
+        const ob = bounds(o);
+        return b.x < ob.x + ob.w + 1 && ob.x < b.x + b.w + 1 && b.y < ob.y + ob.h + 1 && ob.y < b.y + b.h + 1;
+    });
+}
+
+// ---------- selection panel ----------
+function selected() {
+    const s = editor.selection;
+    if (!s) return null;
+    if (s.kind === "comp") return { kind: "comp", obj: app.circuit.components.find((c) => c.id === s.id) };
+    return { kind: "wire", obj: app.circuit.wires.find((w) => w.id === s.id) };
+}
+function updateSelectionPanel() {
+    const panel = $("#sel-panel");
+    const s = selected();
+    if (!s || !s.obj) {
+        panel.hidden = true;
+        return;
+    }
+    panel.hidden = false;
+    const props = $("#sel-props");
+    if (s.kind === "wire") {
+        $("#sel-title").textContent = "سلك";
+        $("#sel-rotate").hidden = true;
+        $("#sel-dup").hidden = true;
+        props.innerHTML = "";
+        return;
+    }
+    const c = s.obj, d = LIB[c.type];
+    $("#sel-title").textContent = d.name;
+    $("#sel-rotate").hidden = d.category === "other";
+    $("#sel-dup").hidden = false;
+    let html = "";
+    if (c.type !== "TEXT") {
+        html += `<label class="field"><span>الاسم</span><input type="text" maxlength="12" data-label value="${escapeAttr(c.label || "")}" placeholder="بدون"></label>`;
+    }
+    for (const spec of d.propSpec || []) {
+        if (spec.type === "text") {
+            html += `<label class="field wide"><span>${spec.label}</span><input type="text" data-prop="${spec.key}" value="${escapeAttr(c.props[spec.key] || "")}"></label>`;
+        } else {
+            html += `<label class="field"><span>${spec.label}</span><select data-prop="${spec.key}">${spec.options
+                .map((o) => `<option value="${o}"${String(c.props[spec.key]) === String(o) ? " selected" : ""}>${spec.names ? spec.names[o] : o}</option>`)
+                .join("")}</select></label>`;
+        }
+    }
+    if (props.dataset.for !== c.id || props.dataset.type !== c.type || !props.contains(document.activeElement)) {
+        props.innerHTML = html;
+        props.dataset.for = c.id;
+        props.dataset.type = c.type;
+    }
+}
+$("#sel-props").addEventListener("change", (e) => {
+    const s = selected();
+    if (!s || s.kind !== "comp") return;
+    const c = s.obj;
+    const el = e.target;
+    app.snapshot();
+    if (el.dataset.label !== undefined) c.label = el.value.trim();
+    if (el.dataset.prop) {
+        const spec = (LIB[c.type].propSpec || []).find((p) => p.key === el.dataset.prop);
+        c.props[el.dataset.prop] = spec && spec.type === "text" ? el.value : isNaN(+el.value) ? el.value : +el.value;
+        // a part whose pins changed may leave dangling wires
+        const pinIds = new Set(LIB[c.type].pins(c).map((p) => c.id + ":" + p.id));
+        app.circuit.wires = app.circuit.wires.filter((w) => (!w.a.startsWith(c.id + ":") || pinIds.has(w.a)) && (!w.b.startsWith(c.id + ":") || pinIds.has(w.b)));
+    }
+    $("#sel-props").dataset.for = "";
+    app.changed();
+});
+$("#sel-props").addEventListener("input", (e) => {
+    if (e.target.dataset.prop === "text" || e.target.dataset.label !== undefined) {
+        const s = selected();
+        if (!s) return;
+        if (e.target.dataset.label !== undefined) s.obj.label = e.target.value;
+        else s.obj.props.text = e.target.value;
+        app.changed({ structural: true, save: true });
+    }
+});
+
+function deleteSelection() {
+    const s = selected();
+    if (!s || !s.obj) return;
+    app.snapshot();
+    if (s.kind === "wire") app.circuit.wires = app.circuit.wires.filter((w) => w !== s.obj);
+    else {
+        app.circuit.components = app.circuit.components.filter((c) => c !== s.obj);
+        app.circuit.wires = app.circuit.wires.filter((w) => !w.a.startsWith(s.obj.id + ":") && !w.b.startsWith(s.obj.id + ":"));
+    }
+    editor.selection = null;
+    app.changed();
+    haptic();
+}
+function rotateSelection() {
+    const s = selected();
+    if (!s || s.kind !== "comp") return;
+    app.snapshot();
+    s.obj.rot = ((s.obj.rot || 0) + 90) % 360;
+    app.changed();
+}
+function duplicateSelection() {
+    const s = selected();
+    if (!s || s.kind !== "comp") return;
+    app.snapshot();
+    const c = JSON.parse(JSON.stringify(s.obj));
+    c.id = uid();
+    c.x += 2;
+    c.y += 2;
+    if (LIB[c.type].autoLabel) c.label = nextLabel(LIB[c.type].autoLabel);
+    while (overlaps(c)) c.y += 2;
+    app.circuit.components.push(c);
+    app.changed();
+    editor.select({ kind: "comp", id: c.id });
+}
+$("#sel-delete").onclick = deleteSelection;
+$("#sel-rotate").onclick = rotateSelection;
+$("#sel-dup").onclick = duplicateSelection;
+$("#sel-close").onclick = () => editor.select(null);
+
+// ---------- undo / redo ----------
+function updateUndoButtons() {
+    $("#btn-undo").disabled = !app.undoStack.length;
+    $("#btn-redo").disabled = !app.redoStack.length;
+}
+function undo() {
+    if (!app.undoStack.length) return;
+    app.redoStack.push(JSON.stringify(app.circuit));
+    restore(app.undoStack.pop());
+}
+function redo() {
+    if (!app.redoStack.length) return;
+    app.undoStack.push(JSON.stringify(app.circuit));
+    restore(app.redoStack.pop());
+}
+function restore(json) {
+    const keepState = app.sim.state;
+    app.circuit = JSON.parse(json);
+    app.sim = new Simulator(app.circuit);
+    for (const [k, v] of keepState) if (app.sim.state.has(k)) app.sim.state.set(k, v);
+    app.sim.settle();
+    if (editor.selection) {
+        const s = editor.selection;
+        const exists = s.kind === "comp" ? app.circuit.components.some((c) => c.id === s.id) : app.circuit.wires.some((w) => w.id === s.id);
+        if (!exists) editor.selection = null;
+    }
+    updateUndoButtons();
+    app.changed({ structural: false });
+}
+$("#btn-undo").onclick = undo;
+$("#btn-redo").onclick = redo;
+
+// ---------- clock ----------
+function restartClock() {
+    clearInterval(app.clockTimer);
+    const hz = +app.circuit.clockHz || 1;
+    $("#btn-play").classList.toggle("on", app.running);
+    $("#btn-play").setAttribute("aria-pressed", String(app.running));
+    $("#btn-play").title = app.running ? "إيقاف الساعة" : "تشغيل الساعة";
+    $("#play-icon").hidden = app.running;
+    $("#pause-icon").hidden = !app.running;
+    if (!app.running) return;
+    app.clockTimer = setInterval(() => {
+        if (app.sim.tickClocks()) editor.render();
+    }, 500 / hz);
+}
+$("#btn-play").onclick = () => { app.running = !app.running; restartClock(); };
+$("#btn-step").onclick = () => {
+    app.running = false;
+    restartClock();
+    app.sim.tickClocks();
+    editor.render();
+};
+$("#clock-hz").onchange = (e) => {
+    app.circuit.clockHz = +e.target.value;
+    scheduleSave();
+    restartClock();
+};
+$("#btn-reset").onclick = () => {
+    app.sim.resetState();
+    editor.render();
+    toast("تمت إعادة ضبط الذاكرة والساعة");
+};
+
+// ---------- zoom buttons ----------
+$("#zoom-in").onclick = () => editor.zoomBy(1.25);
+$("#zoom-out").onclick = () => editor.zoomBy(0.8);
+$("#zoom-fit").onclick = () => editor.fit();
+
+// ---------- palette toggle (phones) ----------
+$("#btn-add").onclick = () => $("#palette").classList.toggle("open");
+
+// ---------- truth table ----------
+$("#btn-truth").onclick = () => {
+    const t = app.sim.truthTable(8);
+    const box = $("#truth-body");
+    if (t.error === "noio") {
+        box.innerHTML = `<p>أضف <b>مفتاحاً</b> واحداً على الأقل كمدخل، و<b>مصباحاً</b> كمخرج، ثم صِلهما بالدائرة.</p>`;
+    } else if (t.error === "toomany") {
+        box.innerHTML = `<p>عدد المداخل كبير (${t.inputs.length}). جدول الحقيقة يدعم حتى 8 مداخل.</p>`;
+    } else {
+        const name = (c, i, p) => escapeHtml(c.label || p + i);
+        const head = `<tr>${t.inputs.map((c, i) => `<th class="in">${name(c, i, "In")}</th>`).join("")}<th class="gap"></th>${t.outputs.map((c, i) => `<th class="out">${name(c, i, "Out")}</th>`).join("")}</tr>`;
+        const body = t.rows
+            .map((r) => `<tr>${r.ins.map((v) => `<td>${v}</td>`).join("")}<td class="gap"></td>${r.outs.map((v) => `<td class="${v === 1 ? "one" : v === 0 ? "zero" : "unk"}">${v}</td>`).join("")}</tr>`)
+            .join("");
+        box.innerHTML =
+            (t.sequential ? `<p class="muted">الدائرة فيها عناصر ذاكرة، لذا قد يعتمد الناتج على الحالة السابقة.</p>` : "") +
+            `<div class="table-wrap"><table class="truth">${head}${body}</table></div>` +
+            exprBlock(t);
+    }
+    openSheet("truth-sheet");
+};
+function exprBlock(t) {
+    // canonical sum of products for each output (only when fully defined)
+    const names = t.inputs.map((c, i) => c.label || "In" + i);
+    const lines = t.outputs.map((o, j) => {
+        const rows = t.rows.filter((r) => r.outs[j] === 1);
+        if (t.rows.some((r) => r.outs[j] !== 0 && r.outs[j] !== 1)) return null;
+        let expr;
+        if (!rows.length) expr = "0";
+        else if (rows.length === t.rows.length) expr = "1";
+        else expr = simplify(rows.map((r) => r.ins), names);
+        return `<div class="expr"><b dir="ltr">${escapeHtml(o.label || "Out" + j)} = ${expr}</b></div>`;
+    });
+    const ok = lines.filter(Boolean);
+    return ok.length ? `<h3>المعادلة المنطقية</h3>${ok.join("")}` : "";
+}
+// Quine–McCluskey (small inputs) -> minimal-ish sum of products
+function simplify(minterms, names) {
+    const n = names.length;
+    let terms = minterms.map((bits) => bits.join(""));
+    const primes = new Set();
+    while (terms.length) {
+        const next = new Set();
+        const used = new Set();
+        for (let i = 0; i < terms.length; i++)
+            for (let j = i + 1; j < terms.length; j++) {
+                const a = terms[i], b = terms[j];
+                let diff = -1, count = 0;
+                for (let k = 0; k < n; k++) if (a[k] !== b[k]) { count++; diff = k; }
+                if (count === 1) {
+                    next.add(a.slice(0, diff) + "-" + a.slice(diff + 1));
+                    used.add(a); used.add(b);
+                }
+            }
+        terms.forEach((t) => !used.has(t) && primes.add(t));
+        terms = [...next];
+    }
+    // greedy cover
+    const covers = (p, m) => [...p].every((ch, k) => ch === "-" || ch === m[k]);
+    let left = minterms.map((b) => b.join(""));
+    const chosen = [];
+    const plist = [...primes];
+    while (left.length) {
+        plist.sort((a, b) => left.filter((m) => covers(b, m)).length - left.filter((m) => covers(a, m)).length);
+        const p = plist.shift();
+        chosen.push(p);
+        left = left.filter((m) => !covers(p, m));
+    }
+    return chosen
+        .map((p) => [...p].map((ch, k) => (ch === "-" ? "" : ch === "1" ? escapeHtml(names[k]) : escapeHtml(names[k]) + "'")).filter(Boolean).join("·") || "1")
+        .join(" + ");
+}
+
+// ---------- menu actions ----------
+$("#btn-menu").onclick = () => openSheet("menu-sheet");
+$("#project-name").onclick = () => showProjects();
+
+document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-action]");
+    if (!a) return;
+    const act = a.dataset.action;
+    closeSheets();
+    if (act === "new") newProject();
+    if (act === "projects") showProjects();
+    if (act === "rename") renameProject();
+    if (act === "export") exportFile();
+    if (act === "import") $("#file-input").click();
+    if (act === "examples") openSheet("examples-sheet");
+    if (act === "about") openSheet("about-sheet");
+    if (act === "help") openSheet("help-sheet");
+    if (act === "clear") clearCircuit();
+});
+
+function newProject() {
+    saveNow();
+    setCircuit(emptyCircuit(), { name: "دائرة جديدة" });
+    toast("مشروع جديد");
+}
+function renameProject() {
+    const n = prompt("اسم المشروع", app.projectName);
+    if (n && n.trim()) {
+        app.projectName = n.trim();
+        $("#project-name").textContent = app.projectName;
+        saveNow();
+    }
+}
+function clearCircuit() {
+    if (!app.circuit.components.length) return;
+    app.snapshot();
+    app.circuit.components = [];
+    app.circuit.wires = [];
+    editor.selection = null;
+    app.changed();
+    toast("تم مسح اللوحة", { action: "تراجع", onAction: undo });
+}
+function showProjects() {
+    saveNow();
+    const all = loadAll();
+    const list = Object.entries(all).sort((a, b) => b[1].updated - a[1].updated);
+    $("#projects-list").innerHTML = list.length
+        ? list
+              .map(
+                  ([id, p]) => `<div class="proj${id === app.projectId ? " current" : ""}">
+            <button class="proj-open" data-open-project="${id}"><b>${escapeHtml(p.name)}</b><small>${new Date(p.updated).toLocaleString("ar-IQ")} · ${p.data.components.length} قطعة</small></button>
+            <button class="icon-btn danger" data-del-project="${id}" aria-label="حذف">🗑</button></div>`,
+              )
+              .join("")
+        : `<p class="muted">لا توجد مشاريع محفوظة بعد.</p>`;
+    openSheet("projects-sheet");
+}
+$("#projects-list").addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open-project]");
+    const d = e.target.closest("[data-del-project]");
+    const all = loadAll();
+    if (o) {
+        const p = all[o.dataset.openProject];
+        if (p) setCircuit(p.data, { id: o.dataset.openProject, name: p.name });
+        closeSheets();
+    }
+    if (d) {
+        const id = d.dataset.delProject;
+        if (!confirm(`حذف المشروع "${all[id] && all[id].name}"؟`)) return;
+        delete all[id];
+        saveAll(all);
+        if (id === app.projectId) setCircuit(emptyCircuit(), { name: "دائرة جديدة" });
+        showProjects();
+    }
+});
+
+function exportFile() {
+    saveNow();
+    const data = JSON.stringify({ app: "manara-logic-lab", name: app.projectName, ...app.circuit }, null, 1);
+    const blob = new Blob([data], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (app.projectName || "circuit").replace(/[\\/:*?"<>|]/g, "_") + ".circuit.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$("#file-input").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+        const text = await f.text();
+        const data = JSON.parse(text);
+        if (!Array.isArray(data.components)) throw new Error("bad");
+        saveNow();
+        setCircuit(data, { name: data.name || f.name.replace(/\.circuit\.json$|\.json$/i, "") });
+        saveNow();
+        toast("تم فتح الملف ✓");
+    } catch {
+        toast("تعذّر فتح الملف. اختر ملفاً محفوظاً من هذا التطبيق (.json)");
+    }
+};
+
+// ---------- examples ----------
+$("#examples-list").innerHTML = EXAMPLES.map((ex, i) => `<button class="example" data-example="${i}"><span><b>${ex.name}</b><small>${ex.desc}</small></span></button>`).join("");
+$("#examples-list").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-example]");
+    if (!b) return;
+    const ex = EXAMPLES[+b.dataset.example];
+    saveNow();
+    setCircuit(JSON.parse(JSON.stringify(ex.circuit)), { name: ex.name });
+    closeSheets();
+    toast("جرّب الضغط على المفاتيح لتغيير القيم");
+});
+
+// ---------- keyboard ----------
+document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, select, textarea")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+    else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateSelection(); }
+    else if (e.key === "Delete" || e.key === "Backspace") { deleteSelection(); }
+    else if (e.key.toLowerCase() === "r" && !mod) { rotateSelection(); }
+    else if (e.key === "Escape") { editor.select(null); }
+});
+
+// ---------- misc ----------
+function updateEmptyHint() {
+    $("#empty-hint").hidden = app.circuit.components.length > 0;
+}
+function haptic() {
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch {}
+}
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+const escapeAttr = escapeHtml;
+window.addEventListener("pagehide", saveNow);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveNow());
+
+// ---------- start ----------
+initShell();
+buildPalette();
+(function start() {
+    const all = loadAll();
+    const cur = localStorage.getItem(CURRENT);
+    if (cur && all[cur]) {
+        setCircuit(all[cur].data, { id: cur, name: all[cur].name });
+    } else {
+        // first visit: open the half-adder example so there is something to try
+        setCircuit(JSON.parse(JSON.stringify(EXAMPLES[0].circuit)), { name: EXAMPLES[0].name });
+        setTimeout(() => openSheet("help-sheet"), 600);
+    }
+})();

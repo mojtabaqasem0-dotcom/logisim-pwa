@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ar">
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      // Phones: Logisim is a desktop app and needs room, so phones get a wider
+      // virtual layout (720px in portrait, 1024px in landscape) with pinch-zoom kept on.
+      // --k = layout px per real screen px, used to keep our buttons finger-sized.
+      // Tablets and computers use their real width.
+      (function () {
+        var small = Math.min(screen.width, screen.height) < 600;
+        var root = document.documentElement;
+        var m = document.createElement("meta");
+        m.name = "viewport";
+        document.head.appendChild(m);
+        root.classList.toggle("is-phone", small);
+        if (!small) {
+          m.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+          return;
+        }
+        function apply() {
+          var portrait = window.matchMedia("(orientation: portrait)").matches;
+          var physical = portrait
+            ? Math.min(screen.width, screen.height)
+            : Math.max(screen.width, screen.height);
+          var layout = portrait ? 720 : 1024;
+          m.content = "width=" + layout + ", viewport-fit=cover";
+          root.style.setProperty("--k", (layout / physical).toFixed(3));
+          root.classList.toggle("is-portrait", portrait);
+        }
+        apply();
+        window.addEventListener("orientationchange", function () { setTimeout(apply, 150); });
+        window.addEventListener("resize", apply);
+      })();
+    </script>
+    <title>مختبر الدوائر المنطقية | جامعة المنارة</title>
+    <script src="https://cjrtnc.leaningtech.com/4.3/loader.js"></script>
+    <script type="module" src="src/javascript/main.js"></script>
+    <link rel="stylesheet" href="src/style.css" />
+
+    <!-- PWA: installable + offline -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#0b4f7c" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="مختبر المنارة" />
+    <link rel="icon" href="favicon.ico" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+
+    <meta name="description" content="مختبر الدوائر المنطقية لطلبة جامعة المنارة: صمّم دوائرك المنطقية وحاكِها مباشرة من المتصفح، على الهاتف أو الحاسوب، مع العمل بدون إنترنت. مبني على Logisim." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="مختبر الدوائر المنطقية | جامعة المنارة" />
+    <meta property="og:description" content="صمّم دوائرك المنطقية وحاكِها مباشرة من المتصفح. مبني على Logisim." />
+  </head>
+  <body>
+    <!-- Header -->
+    <header id="app-header" class="app-header" dir="rtl">
+      <div class="brand">
+        <img id="brand-logo" class="brand-logo" src="images/brand-logo.png" alt="" hidden />
+        <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true">
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="34">
+            <path d="M80 205 H190 M80 307 H190 M372 256 H440" stroke="#4ade80" />
+            <path d="M160 150 Q215 256 160 362 Q300 362 372 256 Q300 150 160 150 Z" stroke="#ffffff" />
+          </g>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-title"><span class="long">مختبر الدوائر المنطقية</span><span class="short">مختبر الدوائر</span></span>
+          <span class="brand-sub">جامعة المنارة · Logisim</span>
+        </div>
+      </div>
+
+      <nav class="actions">
+        <span id="net-status" class="net-status" hidden title="لا يوجد اتصال بالإنترنت">بدون إنترنت</span>
+        <button class="act" data-open="examples-sheet" title="أمثلة جاهزة">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6.1 10L4 18V8h17a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h15c.9 0 1.7-.6 1.9-1.5l2.3-8.5zM19 18H6l1.6-6h13z"/></svg>
+          <span class="act-label">أمثلة</span>
+        </button>
+        <button id="install-btn" class="act" hidden title="تثبيت التطبيق">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"/></svg>
+          <span class="act-label">تثبيت</span>
+        </button>
+        <button id="fullscreen-btn" class="act" hidden title="ملء الشاشة">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg>
+          <span class="act-label">ملء الشاشة</span>
+        </button>
+        <button class="act" data-open="info-sheet" title="حول التطبيق">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8"/></svg>
+          <span class="act-label">حول</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Logisim (Java, via CheerpJ) renders here -->
+    <div id="cheerp-container" class="app-stage"></div>
+
+    <!-- Loading overlay, hidden once Logisim has started -->
+    <div id="boot-overlay" class="boot-overlay" dir="rtl">
+      <div class="boot-card">
+        <div class="spinner big"></div>
+        <p class="boot-title">جارٍ تشغيل Logisim…</p>
+        <p class="boot-hint">في المرة الأولى قد يستغرق التحميل دقيقة. بعدها يعمل بسرعة وبدون إنترنت.</p>
+        <p class="boot-credit">مبني على Logisim · يعمل بواسطة CheerpJ</p>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="app-footer" dir="rtl">
+      <span>مبني على <a href="https://www.cburch.com/logisim/" target="_blank" rel="noopener">Logisim 2.7.2</a></span>
+      <span class="sep">·</span>
+      <span>نسخة المتصفح من <a href="https://github.com/De-Rossi-Consulting/logisim.app" target="_blank" rel="noopener">Logisim.app</a> (DRS Software)</span>
+      <span class="sep">·</span>
+      <span>يعمل بواسطة <a href="https://cheerpj.com/" target="_blank" rel="noopener">CheerpJ</a></span>
+      <span class="sep">·</span>
+      <span><a href="https://github.com/mojtabaqasem0-dotcom/logisim-pwa" target="_blank" rel="noopener">GPLv2</a></span>
+    </footer>
+
+    <!-- Examples sheet -->
+    <div id="examples-sheet" class="sheet" hidden dir="rtl">
+      <div class="sheet-backdrop" data-close></div>
+      <div class="sheet-panel" role="dialog" aria-labelledby="examples-title">
+        <div class="sheet-head">
+          <h2 id="examples-title">أمثلة جاهزة</h2>
+          <button class="close" data-close aria-label="إغلاق">✕</button>
+        </div>
+        <p class="muted">افتح دائرة جاهزة لتجربتها مباشرة.</p>
+        <div class="example-list">
+          <button class="example" id="Adder-Example-Button"
+            onclick="loadExample('examples/Adder Example.circ', 'Adder Example')">
+            <img src="images/logisim.ico" alt="" id="Adder-Example-Img" />
+            <span class="spinner" id="Adder-Example-Spinner" hidden></span>
+            <span><b>الجامع (Adder)</b><small>جمع رقمين ثنائيين</small></span>
+          </button>
+          <button class="example" id="Multiplexer-and-Demultiplexer-Example-Button"
+            onclick="loadExample('examples/Multiplexer and Demultiplexer Example.circ', 'Multiplexer and Demultiplexer Example')">
+            <img src="images/logisim.ico" alt="" id="Multiplexer-and-Demultiplexer-Example-Img" />
+            <span class="spinner" id="Multiplexer-and-Demultiplexer-Example-Spinner" hidden></span>
+            <span><b>المُجمِّع والموزِّع (MUX / DEMUX)</b><small>Multiplexer + Demultiplexer</small></span>
+          </button>
+          <button class="example" id="32-Bit-ALU-Example-Button"
+            onclick="loadExample('examples/32 Bit ALU Example.circ', '32 Bit ALU Example')">
+            <img src="images/logisim.ico" alt="" id="32-Bit-ALU-Example-Img" />
+            <span class="spinner" id="32-Bit-ALU-Example-Spinner" hidden></span>
+            <span><b>وحدة الحساب والمنطق 32-bit ALU</b><small>مثال متقدم</small></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Info sheet -->
+    <div id="info-sheet" class="sheet" hidden dir="rtl">
+      <div class="sheet-backdrop" data-close></div>
+      <div class="sheet-panel" role="dialog" aria-labelledby="info-title">
+        <div class="sheet-head">
+          <h2 id="info-title">حول التطبيق</h2>
+          <button class="close" data-close aria-label="إغلاق">✕</button>
+        </div>
+        <p>
+          مختبر لتصميم الدوائر المنطقية ومحاكاتها لطلبة <b>جامعة المنارة</b>،
+          يعمل على الهاتف والحاسوب، ويمكن تثبيته على الشاشة الرئيسية واستخدامه بدون إنترنت.
+        </p>
+        <h3>نصائح سريعة</h3>
+        <ul>
+          <li>على الهاتف: أدِر الشاشة بالعرض، واستخدم إصبعين للتكبير عند الحاجة.</li>
+          <li>الحفظ والفتح: اختر <b>Local desktop</b> لملفات جهازك، أو <b>Browser memory</b> للحفظ داخل التطبيق.</li>
+          <li>الملفات المحفوظة في ذاكرة المتصفح تُحذف إذا مسحت بيانات الموقع.</li>
+        </ul>
+        <h3>المصدر والترخيص</h3>
+        <ul>
+          <li>مبني على <a href="https://www.cburch.com/logisim/" target="_blank" rel="noopener">Logisim (Legacy) 2.7.2</a> من Carl Burch.</li>
+          <li>نسخة المتصفح من <a href="https://github.com/De-Rossi-Consulting/logisim.app" target="_blank" rel="noopener">Logisim.app</a> من تطوير <a href="https://drs.software/" target="_blank" rel="noopener">DRS Software</a>.</li>
+          <li>يعمل بواسطة <a href="https://cheerpj.com/" target="_blank" rel="noopener">CheerpJ</a> (رخصة المجتمع).</li>
+          <li>البرنامج حر ومفتوح المصدر تحت رخصة
+            <a href="https://github.com/mojtabaqasem0-dotcom/logisim-pwa/blob/main/LICENSE" target="_blank" rel="noopener">GNU GPL v2</a>،
+            و<a href="https://github.com/mojtabaqasem0-dotcom/logisim-pwa" target="_blank" rel="noopener">الكود المصدري متاح هنا</a>.</li>
+        </ul>
+        <p class="muted" id="app-version"></p>
+      </div>
+    </div>
+
+    <!-- iOS install help -->
+    <div id="ios-sheet" class="sheet" hidden dir="rtl">
+      <div class="sheet-backdrop" data-close></div>
+      <div class="sheet-panel" role="dialog" aria-labelledby="ios-title">
+        <div class="sheet-head">
+          <h2 id="ios-title">التثبيت على آيفون / آيباد</h2>
+          <button class="close" data-close aria-label="إغلاق">✕</button>
+        </div>
+        <ol>
+          <li>افتح هذه الصفحة في <b>Safari</b>.</li>
+          <li>اضغط زر <b>المشاركة</b> <span class="kbd">⬆︎</span> أسفل الشاشة.</li>
+          <li>اختر <b>إضافة إلى الشاشة الرئيسية</b> ثم <b>إضافة</b>.</li>
+        </ol>
+      </div>
+    </div>
+
+    <!-- Toasts -->
+    <div id="toasts" class="toasts" dir="rtl" aria-live="polite"></div>
+  </body>
+</html>
