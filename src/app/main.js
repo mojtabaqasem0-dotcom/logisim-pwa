@@ -309,11 +309,10 @@ function redo() {
     restore(app.redoStack.pop());
 }
 function restore(json) {
-    const keepState = app.sim.state;
     app.circuit = JSON.parse(json);
-    app.sim = new Simulator(app.circuit);
-    for (const [k, v] of keepState) if (app.sim.state.has(k)) app.sim.state.set(k, v);
-    app.sim.settle();
+    // same simulator: flip-flops and gate latches keep what they remember
+    app.sim.circuit = app.circuit;
+    app.sim.rebuild();
     if (editor.selection) {
         const s = editor.selection;
         const exists = s.kind === "comp" ? app.circuit.components.some((c) => c.id === s.id) : app.circuit.wires.some((w) => w.id === s.id);

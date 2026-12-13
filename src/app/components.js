@@ -6,22 +6,25 @@
 export const G = 10;
 
 const X = "X";
+const E = "E";
+// undecided result: a conflict (E) on any input is shown as a conflict
+const undecided = (vals) => (vals.includes(E) ? E : X);
 const isBit = (v) => v === 0 || v === 1;
 
 // ---------- logic helpers ----------
 function and(vals) {
     if (vals.some((v) => v === 0)) return 0;
-    return vals.every((v) => v === 1) ? 1 : X;
+    return vals.every((v) => v === 1) ? 1 : undecided(vals);
 }
 function or(vals) {
     if (vals.some((v) => v === 1)) return 1;
-    return vals.every((v) => v === 0) ? 0 : X;
+    return vals.every((v) => v === 0) ? 0 : undecided(vals);
 }
 function xor(vals) {
-    if (!vals.every(isBit)) return X;
+    if (!vals.every(isBit)) return undecided(vals);
     return vals.reduce((a, b) => a ^ b, 0);
 }
-const not = (v) => (isBit(v) ? 1 - v : X);
+const not = (v) => (isBit(v) ? 1 - v : v === E ? E : X);
 function bitsToNum(bits) {
     if (!bits.every(isBit)) return null;
     return bits.reduce((n, b, i) => n | (b << i), 0);

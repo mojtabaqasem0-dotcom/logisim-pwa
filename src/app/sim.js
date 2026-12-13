@@ -62,8 +62,14 @@ export class Simulator {
             for (const p of pins) if (p.dir === "out") this.netOf.get(c.id + ":" + p.id).drivers.push(c.id + ":" + p.id);
         }
         this.nets = [...nets.values()];
+        // Keep the outputs we already had, so circuits that remember (latches
+        // built from gates) keep their state when the user edits elsewhere.
+        const prevOut = this.outVals || new Map();
         this.outVals = new Map(); // "cid:pin" -> value driven
+        for (const [k, val] of prevOut) if (this.netOf.has(k)) this.outVals.set(k, val);
         this.netVal = new Map(); // net id -> value
+        for (const net of this.nets) this.netVal.set(net.id, this.resolveNet(net));
+        this.findLoops();
         this.settle();
     }
 
@@ -91,8 +97,63 @@ export class Simulator {
         return inp;
     }
 
-    // Propagate until nothing changes. Returns false if the circuit oscillates.
+    // Gate outputs that feed back into themselves (latches, ring oscillators).
+    findLoops() {
+        const next = new Map(); // out key -> out keys of components it feeds
+        const byId = new Map(this.circuit.components.map((c) => [c.id, c]));
+        const outsOf = (cid) => (this.pinsOf.get(cid) || []).filter((p) => p.dir === "out").map((p) => cid + ":" + p.id);
+        for (const c of this.circuit.components) {
+            for (const o of outsOf(c.id)) {
+                const net = this.netOf.get(o);
+                const targets = new Set();
+                for (const k of net.pins) {
+                    const cid = k.slice(0, k.indexOf(":"));
+                    const pin = (this.pinsOf.get(cid) || []).find((p) => cid + ":" + p.id === k);
+                    const comb = LIB[(byId.get(cid) || {}).type];
+                    if (pin && pin.dir === "in" && comb && comb.category !== "memory") outsOf(cid).forEach((t) => targets.add(t));
+                }
+                next.set(o, [...targets]);
+            }
+        }
+        this.loopOuts = [];
+        for (const start of next.keys()) {
+            const seen = new Set();
+            const stack = [...next.get(start)];
+            while (stack.length) {
+                const k = stack.pop();
+                if (k === start) { this.loopOuts.push(start); break; }
+                if (seen.has(k)) continue;
+                seen.add(k);
+                stack.push(...(next.get(k) || []));
+            }
+        }
+    }
+
+    // Propagate until nothing changes. A feedback loop left undecided (for
+    // example a fresh NOR latch) starts from 0, like a real circuit settling
+    // into one state. Returns false if the circuit oscillates.
     settle(maxRounds = 200) {
+        let stable = this.propagate(maxRounds);
+        for (let guard = 0; stable && guard < (this.loopOuts || []).length; guard++) {
+            const k = this.loopOuts.find((o) => this.outVals.get(o) === X && this.drivenInputs(o));
+            if (!k) break;
+            this.outVals.set(k, 0);
+            stable = this.propagate(maxRounds, k);
+        }
+        return stable;
+    }
+
+    // true when every input of the component owning out key k has a driver
+    drivenInputs(k) {
+        const cid = k.slice(0, k.indexOf(":"));
+        return (this.pinsOf.get(cid) || []).filter((p) => p.dir === "in").every((p) => {
+            const net = this.netOf.get(cid + ":" + p.id);
+            return net && net.drivers.length > 0;
+        });
+    }
+
+    // pinned: an output held at its value for the first round (loop start-up)
+    propagate(maxRounds, pinned = null) {
         this.oscillating = false;
         for (let round = 0; round < maxRounds; round++) {
             let changed = false;
@@ -106,6 +167,7 @@ export class Simulator {
                 const out = d.eval(c, this.inputsOf(c), this.state.get(c.id)) || {};
                 for (const [pid, v] of Object.entries(out)) {
                     const key = c.id + ":" + pid;
+                    if (round === 0 && key === pinned) continue;
                     if (this.outVals.get(key) !== v) { this.outVals.set(key, v); changed = true; }
                 }
             }
@@ -151,6 +213,7 @@ export class Simulator {
         if (inputs.length > maxInputs) return { error: "toomany", inputs, outputs };
         const saved = inputs.map((c) => c.props.value);
         const savedState = new Map([...this.state].map(([k, v]) => [k, { ...v }]));
+        const savedOut = new Map(this.outVals), savedNet = new Map(this.netVal);
         const rows = [];
         const n = inputs.length;
         for (let m = 0; m < 1 << n; m++) {
@@ -162,6 +225,8 @@ export class Simulator {
         }
         inputs.forEach((c, i) => (c.props.value = saved[i]));
         this.state = savedState;
+        this.outVals = savedOut;
+        this.netVal = savedNet;
         this.settle();
         const sequential = comps.some((c) => LIB[c.type] && LIB[c.type].category === "memory");
         return { inputs, outputs, rows, sequential };
