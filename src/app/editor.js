@@ -364,7 +364,8 @@ export class Editor extends EventTarget {
         if (g && g.type === "move") {
             if (g.pressed) LIB[g.comp.type].press(g.comp, false);
             if (g.moved) { g.comp.x = g.orig.x; g.comp.y = g.orig.y; }
-            this.app.changed({ structural: true, save: false, history: false });
+            // save:true also drops the now-empty undo step of the cancelled move
+            this.app.changed({ structural: true, save: g.moved, history: false });
         }
         this.gesture = null;
     }

@@ -5,6 +5,7 @@ import { Simulator } from "./sim.js";
 import { Editor } from "./editor.js";
 import { EXAMPLES } from "./examples.js";
 import { toast, openSheet, closeSheets, initShell } from "./shell.js";
+import { normalizeCircuit } from "./format.js";
 
 // iOS Safari: stop the page itself from zooming on pinch; the canvas handles it
 for (const ev of ["gesturestart", "gesturechange", "gestureend"]) {
@@ -18,10 +19,23 @@ const CURRENT = "manara-lab-current-v1";
 
 // ---------- projects storage ----------
 function loadAll() {
-    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
+    let all;
+    try { all = JSON.parse(localStorage.getItem(STORE)); } catch { all = null; }
+    if (!all || typeof all !== "object" || Array.isArray(all)) return {};
+    // drop damaged entries instead of failing on them later
+    for (const [id, p] of Object.entries(all)) if (!p || typeof p !== "object" || !p.data || typeof p.data !== "object") delete all[id];
+    return all;
 }
+let warnedFull = false;
 function saveAll(all) {
-    localStorage.setItem(STORE, JSON.stringify(all));
+    try {
+        localStorage.setItem(STORE, JSON.stringify(all));
+        return true;
+    } catch {
+        // storage full or blocked (private mode): keep working, tell the user once
+        if (!warnedFull) { warnedFull = true; toast("تعذّر الحفظ على الجهاز (الذاكرة ممتلئة). احفظ عملك كملف من القائمة.", { timeout: 8000 }); }
+        return false;
+    }
 }
 function emptyCircuit() {
     return { version: 1, components: [], wires: [], clockHz: 1 };
@@ -79,13 +93,13 @@ function saveNow() {
     if (!app.projectId) app.projectId = uid();
     all[app.projectId] = { name: app.projectName || "دائرة جديدة", updated: Date.now(), data: app.circuit };
     saveAll(all);
-    localStorage.setItem(CURRENT, app.projectId);
+    try { localStorage.setItem(CURRENT, app.projectId); } catch {}
 }
 
 function setCircuit(circuit, { id = null, name = "دائرة جديدة", fit = true } = {}) {
     app.circuit = normalize(circuit);
     app.projectId = id;
-    app.projectName = name;
+    app.projectName = typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : "دائرة جديدة";
     app.sim = new Simulator(app.circuit);
     app.undoStack = [];
     app.redoStack = [];
@@ -100,11 +114,7 @@ function setCircuit(circuit, { id = null, name = "دائرة جديدة", fit = 
     restartClock();
 }
 function normalize(c) {
-    const out = { version: 1, components: [], wires: [], clockHz: 1, ...c };
-    out.components = (out.components || []).filter((x) => LIB[x.type]).map((x) => ({ rot: 0, label: "", ...x, props: { ...LIB[x.type].props, ...(x.props || {}) } }));
-    const ids = new Set(out.components.map((x) => x.id));
-    out.wires = (out.wires || []).filter((w) => ids.has(w.a.split(":")[0]) && ids.has(w.b.split(":")[0]));
-    return out;
+    return normalizeCircuit(c);
 }
 
 // ---------- editor ----------
@@ -232,12 +242,23 @@ function updateSelectionPanel() {
         props.dataset.type = c.type;
     }
 }
+const isTextField = (el) => el.dataset.label !== undefined || (el.dataset.prop && el.tagName === "INPUT");
+// typing changes the part live, so the undo step is taken when the field gets focus
+$("#sel-props").addEventListener("focusin", (e) => {
+    if (isTextField(e.target)) app.snapshot();
+});
+$("#sel-props").addEventListener("focusout", (e) => {
+    if (!isTextField(e.target)) return;
+    const top = app.undoStack[app.undoStack.length - 1];
+    if (top === JSON.stringify(app.circuit)) { app.undoStack.pop(); updateUndoButtons(); }
+    scheduleSave();
+});
 $("#sel-props").addEventListener("change", (e) => {
     const s = selected();
     if (!s || s.kind !== "comp") return;
     const c = s.obj;
     const el = e.target;
-    app.snapshot();
+    if (!isTextField(el)) app.snapshot();
     if (el.dataset.label !== undefined) c.label = el.value.trim();
     if (el.dataset.prop) {
         const spec = (LIB[c.type].propSpec || []).find((p) => p.key === el.dataset.prop);
@@ -250,12 +271,12 @@ $("#sel-props").addEventListener("change", (e) => {
     app.changed();
 });
 $("#sel-props").addEventListener("input", (e) => {
-    if (e.target.dataset.prop === "text" || e.target.dataset.label !== undefined) {
+    if (isTextField(e.target)) {
         const s = selected();
-        if (!s) return;
-        if (e.target.dataset.label !== undefined) s.obj.label = e.target.value;
-        else s.obj.props.text = e.target.value;
-        app.changed({ structural: true, save: true });
+        if (!s || s.kind !== "comp") return;
+        if (e.target.dataset.label !== undefined) s.obj.label = e.target.value.slice(0, 24);
+        else s.obj.props[e.target.dataset.prop] = e.target.value.slice(0, 200);
+        app.changed({ structural: true, save: false });
     }
 });
 
@@ -506,8 +527,8 @@ function showProjects() {
         ? list
               .map(
                   ([id, p]) => `<div class="proj${id === app.projectId ? " current" : ""}">
-            <button class="proj-open" data-open-project="${id}"><b>${escapeHtml(p.name)}</b><small>${new Date(p.updated).toLocaleString("ar-IQ")} · ${p.data.components.length} قطعة</small></button>
-            <button class="icon-btn danger" data-del-project="${id}" aria-label="حذف"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div>`,
+            <button class="proj-open" data-open-project="${escapeAttr(id)}"><b>${escapeHtml(p.name || "دائرة")}</b><small>${new Date(+p.updated || 0).toLocaleString("ar-IQ")} · ${Array.isArray(p.data.components) ? p.data.components.length : 0} قطعة</small></button>
+            <button class="icon-btn danger" data-del-project="${escapeAttr(id)}" aria-label="حذف"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div>`,
               )
               .join("")
         : `<p class="muted">لا توجد مشاريع محفوظة بعد.</p>`;
@@ -551,9 +572,10 @@ $("#file-input").onchange = async (e) => {
     try {
         const text = await f.text();
         const data = JSON.parse(text);
-        if (!Array.isArray(data.components)) throw new Error("bad");
+        if (!data || !Array.isArray(data.components)) throw new Error("bad");
         saveNow();
-        setCircuit(data, { name: data.name || f.name.replace(/\.circuit\.json$|\.json$/i, "") });
+        const name = (typeof data.name === "string" && data.name.trim()) || f.name.replace(/\.circuit\.json$|\.json$/i, "");
+        setCircuit(data, { name: name.slice(0, 80) });
         saveNow();
         toast("تم فتح الملف");
     } catch {

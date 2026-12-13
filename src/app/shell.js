@@ -94,7 +94,7 @@ function registerSW() {
         });
         navigator.serviceWorker.addEventListener("controllerchange", () => {
             if (first && !localStorage.getItem("offline-ready-shown")) {
-                localStorage.setItem("offline-ready-shown", "1");
+                try { localStorage.setItem("offline-ready-shown", "1"); } catch {}
                 toast("التطبيق محفوظ على جهازك ويعمل بدون إنترنت");
             }
         });
