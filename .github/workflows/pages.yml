@@ -18,7 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      BRAND_LOGO_URL: ""
+      # Official logo of Al-Manara University (Maysan, Iraq), chosen by the app owner
+      BRAND_LOGO_URL: "https://uomanara.edu.iq/img/logo/logo.png"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +30,17 @@ jobs:
       # Optional brand logo shown in the header (set BRAND_LOGO_URL to enable)
       - name: Fetch brand logo
         if: env.BRAND_LOGO_URL != ''
-        run: curl -fsSL "$BRAND_LOGO_URL" -o public/images/brand-logo.png
+        run: |
+          curl -fsSL "$BRAND_LOGO_URL" -o /tmp/logo-src
+          file /tmp/logo-src
+          if command -v convert >/dev/null; then
+            identify /tmp/logo-src || true
+            # trim empty margins and keep it small for the header
+            convert /tmp/logo-src -fuzz 8% -trim +repage -resize x160 public/images/brand-logo.png
+            identify public/images/brand-logo.png
+          else
+            cp /tmp/logo-src public/images/brand-logo.png
+          fi
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
