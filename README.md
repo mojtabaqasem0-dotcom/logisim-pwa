@@ -12,6 +12,13 @@
 
 <br/>
 
+> [!NOTE]
+> **This is a PWA build of [Logisim.app](https://github.com/De-Rossi-Consulting/logisim.app)** by [DRS Software](https://drs.software/).
+> The application itself is unchanged. This fork only adds what is needed to install it on a phone's home screen and use it offline:
+> a web app manifest and icons (`public/manifest.webmanifest`, `public/icons/`), a service worker (`public/sw.js`, `src/javascript/pwa.js`)
+> that caches the app and the CheerpJ runtime after the first visit, relative paths so it can be served from a sub-path,
+> and a GitHub Pages deployment workflow. All credit for the port goes to the original authors; licensed under the GPLv2 like the original.
+
 ## About
 
 [Logisim.app](https://logisim.app) is a fully featured browser-based port of classic [Logisim](https://www.cburch.com/logisim/): a widely used educational tool for designing  and simulating digital logic circuits.

@@ -8,6 +8,8 @@ import {Java_com_cburch_logisim_gui_main_ExportImage_DownloadFile,
 
 import {Java_com_cburch_logisim_gui_start_Startup_setJava, loadExample} from "./exampleFunctions.js";
 import "./closeAlert.js";
+import * as idb from "idb";
+import "./pwa.js";
 
 window.idb = idb;
 window.loadExample = loadExample;
@@ -33,7 +35,9 @@ window.loadExample = loadExample;
     );
     while (true)
         // restarts the app if its fully closed
-        await cheerpjRunJar("/app/logisim.jar");
+        // CheerpJ mounts the web server root at /app/, so include the page's base path
+        // (e.g. /logisim-pwa/ on GitHub Pages)
+        await cheerpjRunJar("/app" + new URL("logisim.jar", document.baseURI).pathname);
 })();
 
 // need to migrate to a new DB

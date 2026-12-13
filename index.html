@@ -4,12 +4,19 @@
     <meta charset="utf-8" />
     <title>Logisim.app: Use classic Logisim directly in your browser.</title>
     <script src="https://cjrtnc.leaningtech.com/4.3/loader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/idb@8/build/umd.js"></script>
     <script
       type="module"
       src="src/javascript/main.js"
     ></script>
     <link rel="stylesheet" href="src/style.css" />
+    <!-- PWA: installable + offline -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Logisim" />
+    <link rel="icon" href="favicon.ico" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <meta name="description" value="Run classic Logisim directly in your browser. Design and simulate digital circuits online for free. No sign up or download required." />
     <link rel="canonical" href="https://logisim.app" />
     <meta property="og:url" content="https://logisim.app" />
@@ -17,11 +24,6 @@
     <meta property="og:title" content="Logisim.app: Use classic Logisim directly in your browser." />
     <meta property="og:description" content="Run classic Logisim directly in your browser. Design and simulate digital circuits online for free. No sign up or download required." />
     <meta property="og:image" content="https://logisim.app/images/og-image.png" />
-    <script
-      defer
-      data-domain="logisim.app"
-      data-api="/api/event"
-      src="/api/js/script.js"></script>
   </head>
   <body>
     <header
@@ -30,7 +32,7 @@
       <!-- Logo -->
       <div class="flex gap-2">
         <img
-          src="/images/logisim.app.svg"
+          src="images/logisim.app.svg"
           alt="Logisim.app logo"
           class="h-10"
         />
@@ -132,7 +134,7 @@
           class="relative flex flex-col gap-2 text-zinc-700 text-sm p-4 pr-0 w-100"
         >
           <img
-            src="/images/logisim.app.svg"
+            src="images/logisim.app.svg"
             alt="Logisim.app logo"
             class="h-12 w-fit"
           />
@@ -211,7 +213,7 @@
           >
             Made with <span role="img" aria-label="love">❤️</span> by
             <img
-              src="/images/drs-logo-header.png"
+              src="images/drs-logo-header.png"
               alt="DRS Software logo"
               class="inline-block h-4"
             />
@@ -298,10 +300,10 @@
             role="menuitem"
             id="Adder-Example-Button"
             tabindex="-1"
-            onclick="loadExample('/examples/Adder Example.circ', 'Adder Example')"
+            onclick="loadExample('examples/Adder Example.circ', 'Adder Example')"
           >
             <img
-              src="/images/logisim.ico"
+              src="images/logisim.ico"
               alt="Logisim logo"
               class="h-6 opacity-75"
               id="Adder-Example-Img"
@@ -321,10 +323,10 @@
             role="menuitem"
             id="Multiplexer-and-Demultiplexer-Example-Button"
             tabindex="-1"
-            onclick="loadExample('/examples/Multiplexer and Demultiplexer Example.circ', 'Multiplexer and Demultiplexer Example')"
+            onclick="loadExample('examples/Multiplexer and Demultiplexer Example.circ', 'Multiplexer and Demultiplexer Example')"
           >
             <img
-              src="/images/logisim.ico"
+              src="images/logisim.ico"
               alt="Logisim logo"
               class="h-6 opacity-75"
               id="Multiplexer-and-Demultiplexer-Example-Img"
@@ -344,10 +346,10 @@
             role="menuitem"
             id="32-Bit-ALU-Example-Button"
             tabindex="-1"
-            onclick="loadExample('/examples/32 Bit ALU Example.circ', '32 Bit ALU Example')"
+            onclick="loadExample('examples/32 Bit ALU Example.circ', '32 Bit ALU Example')"
           >
             <img
-              src="/images/logisim.ico"
+              src="images/logisim.ico"
               alt="Logisim logo"
               id="32-Bit-ALU-Example-Img"
               class="h-6 opacity-75"
@@ -389,7 +391,7 @@
         <a href="https://drs.software/" class="flex items-center gap-1" target="_blank">
           Made with <span role="img" aria-label="love">❤️</span> by
           <img
-            src="/images/drs-logo-header.png"
+            src="images/drs-logo-header.png"
             alt="DRS Software logo"
             class="inline-block h-4"
           />
@@ -397,7 +399,7 @@
         </a>
         <a href="https://cheerpj.com/" class="flex items-center gap-1" target="_blank">
           Powered by
-          <img src="/images/CJLogo.webp" alt="CheerpJ logo" class="h-4" />
+          <img src="images/CJLogo.webp" alt="CheerpJ logo" class="h-4" />
           CheerpJ
         </a>
         <a href="https://drs.software/blog/announcing-logisim/" class="flex items-center gap-1" target="_blank">
