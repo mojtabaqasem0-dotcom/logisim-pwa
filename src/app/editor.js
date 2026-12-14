@@ -126,6 +126,7 @@ export class Editor extends EventTarget {
             ws += `<path d="${d}" class="wire ${valClass(v)}${sel ? " selected" : ""}" data-wire="${w.id}"/>`;
         }
         this.wiresG.innerHTML = ws;
+        this.pinPos = pinPos;
 
         // components
         let cs = "";
@@ -175,6 +176,33 @@ export class Editor extends EventTarget {
         }
         return best;
     }
+    // nearest wire to a screen point, measured along its drawn segments
+    wireAt(clientX, clientY, touch) {
+        const p = this.toWorld(clientX, clientY);
+        const radius = (touch ? 14 : 6) / this.view.scale;
+        let best = null;
+        for (const w of this.circuit.wires) {
+            const a = this.pinPos && this.pinPos.get(w.a), b = this.pinPos && this.pinPos.get(w.b);
+            if (!a || !b) continue;
+            for (const [x1, y1, x2, y2] of wireSegments(a, b)) {
+                const d = segDist(p.x, p.y, x1, y1, x2, y2);
+                if (d < radius && (!best || d < best.d)) best = { id: w.id, d };
+            }
+        }
+        return best;
+    }
+    // does any wire pass through this grid rectangle (with a margin)?
+    wireCrosses(b, m = 1) {
+        const x0 = (b.x - m) * G, y0 = (b.y - m) * G, x1 = (b.x + b.w + m) * G, y1 = (b.y + b.h + m) * G;
+        for (const w of this.circuit.wires) {
+            const a = this.pinPos && this.pinPos.get(w.a), c = this.pinPos && this.pinPos.get(w.b);
+            if (!a || !c) continue;
+            for (const [ax, ay, bx, by] of wireSegments(a, c)) {
+                if (Math.max(ax, bx) >= x0 && Math.min(ax, bx) <= x1 && Math.max(ay, by) >= y0 && Math.min(ay, by) <= y1) return true;
+            }
+        }
+        return false;
+    }
     targetOf(e) {
         const t = e.target;
         const part = t.closest && t.closest("[data-comp]");
@@ -222,8 +250,18 @@ export class Editor extends EventTarget {
 
         const touch = this.isTouch(e);
         const start = { x: e.clientX, y: e.clientY };
-        const pin = this.pinAt(e.clientX, e.clientY, touch);
-        const tgt = this.targetOf(e);
+        let pin = this.pinAt(e.clientX, e.clientY, touch);
+        let tgt = this.targetOf(e);
+        // a wire under the finger wins over the part body around it, and over
+        // a pin unless the finger is clearly closer to the pin itself
+        const wire = this.wireAt(e.clientX, e.clientY, touch);
+        if (wire) {
+            const pinD = pin ? Math.hypot(pin.pin.wx * G - this.toWorld(e.clientX, e.clientY).x, pin.pin.wy * G - this.toWorld(e.clientX, e.clientY).y) : Infinity;
+            if (wire.d + (touch ? 8 : 3) / this.view.scale < pinD) {
+                pin = null;
+                tgt = { kind: "wire", id: wire.id };
+            }
+        }
 
         // a pin wins over the body under it, except for tapping input parts
         if (pin && !(tgt && tgt.kind === "comp" && tgt.id === pin.comp.id && LIB[pin.comp.type].pins(pin.comp).length === 1 && !this.nearPin(pin, e, touch, 0.5))) {
@@ -529,6 +567,18 @@ export class Editor extends EventTarget {
 }
 
 // Orthogonal route between two pins (world grid coords -> px path).
+function wireSegments(a, b) {
+    const ax = a.wx * G, ay = a.wy * G, bx = b.wx * G, by = b.wy * G;
+    if (ay === by || ax === bx) return [[ax, ay, bx, by]];
+    const mx = Math.round((ax + bx) / 2 / G) * G;
+    return [[ax, ay, mx, ay], [mx, ay, mx, by], [mx, by, bx, by]];
+}
+function segDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L)) : 0;
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
 export function wirePath(a, b) {
     const ax = a.wx * G, ay = a.wy * G, bx = b.wx * G, by = b.wy * G;
     if (ay === by || ax === bx) return `M${ax} ${ay} L${bx} ${by}`;

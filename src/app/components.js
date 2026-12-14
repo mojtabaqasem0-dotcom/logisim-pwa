@@ -337,7 +337,7 @@ def({
         return { s, cout: co };
     },
     draw(c) {
-        return boxDraw(6, 6, "FA", this.pins(c));
+        return boxDraw(6, 6, "FA", this.pins(c), { titleDx: 5 });
     },
 });
 
@@ -490,7 +490,8 @@ def({
     pins: () => [],
     eval: () => ({}),
     draw(c) {
-        return txt(0, S(1), escapeXml(c.props.text || ""), 13, "start", 'fill="currentColor" direction="rtl" unicode-bidi="plaintext"');
+        // centred in its own box whatever the writing direction
+        return txt(S(this.size(c).w) / 2, S(1), escapeXml(c.props.text || ""), 13, "middle", 'fill="currentColor" unicode-bidi="plaintext"');
     },
 });
 

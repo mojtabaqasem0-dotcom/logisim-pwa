@@ -16,6 +16,8 @@ export function toast(message, { action, onAction, timeout = 4000 } = {}) {
         el.appendChild(b);
     }
     box.appendChild(el);
+    // never pile up: keep the two newest messages
+    while (box.children.length > 2) box.firstElementChild.remove();
     if (timeout) setTimeout(() => el.remove(), timeout);
     return el;
 }
@@ -98,5 +100,37 @@ function registerSW() {
                 toast("التطبيق محفوظ على جهازك ويعمل بدون إنترنت");
             }
         });
+    });
+}
+
+// in-app replacement for prompt()/confirm(), styled like the rest of the app.
+// Resolves with the text (or true) on OK, null when cancelled.
+export function ask({ title, text = "", input = null, ok = "حفظ", danger = false }) {
+    return new Promise((resolve) => {
+        const sheet = $("#ask-sheet"), inp = $("#ask-input"), okb = $("#ask-ok");
+        $("#ask-title").textContent = title;
+        $("#ask-text").textContent = text;
+        $("#ask-text").hidden = !text;
+        inp.hidden = input === null;
+        inp.value = input || "";
+        okb.textContent = ok;
+        okb.classList.toggle("danger", danger);
+        let done = false;
+        const finish = (v) => {
+            if (done) return;
+            done = true;
+            obs.disconnect();
+            okb.onclick = null;
+            inp.onkeydown = null;
+            closeSheets();
+            resolve(v);
+        };
+        okb.onclick = () => finish(input === null ? true : inp.value);
+        inp.onkeydown = (e) => { if (e.key === "Enter") finish(inp.value); };
+        // closing the sheet any other way counts as cancel
+        const obs = new MutationObserver(() => { if (sheet.hidden) finish(null); });
+        openSheet("ask-sheet");
+        obs.observe(sheet, { attributes: true, attributeFilter: ["hidden"] });
+        if (input !== null) setTimeout(() => { inp.focus(); inp.select(); }, 50);
     });
 }

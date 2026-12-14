@@ -4,7 +4,7 @@ import { LIB, CATEGORIES, G, bounds } from "./components.js";
 import { Simulator } from "./sim.js";
 import { Editor } from "./editor.js";
 import { EXAMPLES } from "./examples.js";
-import { toast, openSheet, closeSheets, initShell } from "./shell.js";
+import { toast, openSheet, closeSheets, initShell, ask } from "./shell.js";
 import { normalizeCircuit } from "./format.js";
 
 // iOS Safari: stop the page itself from zooming on pinch; the canvas handles it
@@ -175,7 +175,7 @@ function addComponent(type) {
     c.y = center.y - Math.round(h / 2);
     // find a free spot near the centre (spiral outwards)
     const ox = c.x, oy = c.y;
-    outer: for (let r = 0; r < 12; r++)
+    outer: for (let r = 0; r < 16; r++)
         for (let dx = -r; dx <= r; dx++)
             for (let dy = -r; dy <= r; dy++) {
                 if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -195,7 +195,7 @@ function overlaps(c) {
         if (o === c) return false;
         const ob = bounds(o);
         return b.x < ob.x + ob.w + 1 && ob.x < b.x + b.w + 1 && b.y < ob.y + ob.h + 1 && ob.y < b.y + b.h + 1;
-    });
+    }) || editor.wireCrosses(b);
 }
 
 // ---------- selection panel ----------
@@ -205,6 +205,11 @@ function selected() {
     if (s.kind === "comp") return { kind: "comp", obj: app.circuit.components.find((c) => c.id === s.id) };
     return { kind: "wire", obj: app.circuit.wires.find((w) => w.id === s.id) };
 }
+// the add button floats just above the selection panel on phones
+new ResizeObserver(() => {
+    const p = $("#sel-panel");
+    document.documentElement.style.setProperty("--sel-h", (p.hidden ? 0 : p.offsetHeight) + "px");
+}).observe($("#sel-panel"));
 function updateSelectionPanel() {
     const panel = $("#sel-panel");
     const s = selected();
@@ -214,15 +219,30 @@ function updateSelectionPanel() {
     }
     panel.hidden = false;
     const props = $("#sel-props");
+    const swap = $("#sel-swap");
     if (s.kind === "wire") {
         $("#sel-title").textContent = "سلك";
         $("#sel-rotate").hidden = true;
         $("#sel-dup").hidden = true;
+        $("#sel-unwire").hidden = true;
+        swap.hidden = true;
+        swap.dataset.for = "";
         props.innerHTML = "";
+        props.dataset.for = "";
         return;
     }
     const c = s.obj, d = LIB[c.type];
     $("#sel-title").textContent = d.name;
+    $("#sel-unwire").hidden = !app.circuit.wires.some((w) => w.a.startsWith(c.id + ":") || w.b.startsWith(c.id + ":"));
+    const group = SWAP_GROUPS.find((g) => g.includes(c.type));
+    if (!group) { swap.hidden = true; swap.dataset.for = ""; }
+    else if (swap.dataset.for !== c.id + c.type) {
+        swap.hidden = false;
+        swap.dataset.for = c.id + c.type;
+        swap.innerHTML = `<span class="swap-label">تبديل إلى</span><div class="swap-list">` +
+            group.filter((t) => t !== c.type).map((t) => `<button class="swap-chip" data-swap="${t}" title="${LIB[t].name}">${iconSvg(t)}<span>${shortName(t)}</span></button>`).join("") +
+            `</div>`;
+    }
     $("#sel-rotate").hidden = d.category === "other";
     $("#sel-dup").hidden = false;
     let html = "";
@@ -281,6 +301,52 @@ $("#sel-props").addEventListener("input", (e) => {
         app.changed({ structural: true, save: false });
     }
 });
+
+// parts that can stand in for each other in place
+const SWAP_GROUPS = [
+    ["AND", "OR", "NAND", "NOR", "XOR", "XNOR", "NOT", "BUF"],
+    ["SWITCH", "BUTTON", "CLOCK", "CONST"],
+    ["LED", "HEX", "SEG7"],
+    ["MUX", "DEMUX", "DECODER"],
+    ["HALFADD", "FULLADD"],
+    ["DFF", "TFF", "JKFF", "SRFF"],
+];
+const SHORT = { SWITCH: "مفتاح", BUTTON: "زر", CLOCK: "ساعة", CONST: "ثابت", LED: "مصباح", HEX: "سداسية", SEG7: "7 مقاطع", MUX: "MUX", DEMUX: "DEMUX", DECODER: "مفكك", HALFADD: "نصف جامع", FULLADD: "جامع كامل", DFF: "D", TFF: "T", JKFF: "JK", SRFF: "SR" };
+const shortName = (t) => SHORT[t] || t;
+
+// replace a part with another type in the same place, keeping its id (so
+// wires on pins the new part also has stay connected), label and rotation
+function swapPart(c, type) {
+    const d = LIB[type];
+    if (!d || c.type === type) return;
+    app.snapshot();
+    const props = { ...d.props };
+    for (const spec of d.propSpec || []) {
+        const old = c.props[spec.key];
+        if (old !== undefined && (!spec.options || spec.options.map(String).includes(String(old)))) props[spec.key] = old;
+    }
+    c.type = type;
+    c.props = props;
+    const pinIds = new Set(d.pins(c).map((p) => c.id + ":" + p.id));
+    const before = app.circuit.wires.length;
+    app.circuit.wires = app.circuit.wires.filter((w) => (!w.a.startsWith(c.id + ":") || pinIds.has(w.a)) && (!w.b.startsWith(c.id + ":") || pinIds.has(w.b)));
+    app.changed();
+    const lost = before - app.circuit.wires.length;
+    if (lost) toast(`انفصل ${lost === 1 ? "سلك واحد" : lost + " أسلاك"}، لأن ${d.name} ما بيها مكان له`);
+}
+$("#sel-swap").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-swap]");
+    const s = selected();
+    if (b && s && s.kind === "comp") swapPart(s.obj, b.dataset.swap);
+});
+$("#sel-unwire").onclick = () => {
+    const s = selected();
+    if (!s || s.kind !== "comp") return;
+    app.snapshot();
+    const id = s.obj.id + ":";
+    app.circuit.wires = app.circuit.wires.filter((w) => !w.a.startsWith(id) && !w.b.startsWith(id));
+    app.changed();
+};
 
 function deleteSelection() {
     const s = selected();
@@ -397,7 +463,7 @@ $("#zoom-out").onclick = () => editor.zoomBy(0.8);
 $("#zoom-fit").onclick = () => editor.fit();
 
 // ---------- palette toggle (phones) ----------
-$("#btn-add").onclick = () => $("#palette").classList.toggle("open");
+$("#btn-add").onclick = () => { editor.select(null); $("#palette").classList.toggle("open"); };
 
 // ---------- truth table ----------
 $("#btn-truth").onclick = () => {
@@ -548,8 +614,8 @@ function newProject() {
     setCircuit(emptyCircuit(), { name: "دائرة جديدة" });
     toast("مشروع جديد");
 }
-function renameProject() {
-    const n = prompt("اسم المشروع", app.projectName);
+async function renameProject() {
+    const n = await ask({ title: "اسم المشروع", input: app.projectName });
     if (n && n.trim()) {
         app.projectName = n.trim();
         $("#project-name").textContent = app.projectName;
@@ -580,7 +646,7 @@ function showProjects() {
         : `<p class="muted">لا توجد مشاريع محفوظة بعد.</p>`;
     openSheet("projects-sheet");
 }
-$("#projects-list").addEventListener("click", (e) => {
+$("#projects-list").addEventListener("click", async (e) => {
     const o = e.target.closest("[data-open-project]");
     const d = e.target.closest("[data-del-project]");
     const all = loadAll();
@@ -591,7 +657,8 @@ $("#projects-list").addEventListener("click", (e) => {
     }
     if (d) {
         const id = d.dataset.delProject;
-        if (!confirm(`حذف المشروع "${all[id] && all[id].name}"؟`)) return;
+        const ok = await ask({ title: "حذف المشروع", text: `هل تريد حذف "${all[id] && all[id].name}"؟ لا يمكن التراجع عن الحذف.`, ok: "حذف", danger: true });
+        if (!ok) { showProjects(); return; }
         delete all[id];
         saveAll(all);
         if (id === app.projectId) {
